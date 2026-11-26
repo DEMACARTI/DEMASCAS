@@ -1,0 +1,28 @@
+[package]
+name = "demascas_daemon"
+version = "0.1.0"
+edition = "2021"
+description = "DEMASCAS voice daemon"
+publish = false
+
+[lib]
+name = "demascas_daemon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "demascas_daemon"
+path = "src/main.rs"
+
+[dependencies]
+curl = "0.4"
+libc = "0.2"
+regex = "1"
+serde_json = "1"
+
+[build-dependencies]
+bindgen = "0.73"
+cmake = "0.1"
+pkg-config = "0.3"
+
+[profile.release]
+opt-level = 3

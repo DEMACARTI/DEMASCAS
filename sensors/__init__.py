@@ -1,2 +1,2 @@
 # DEMASCAS Sensors — Vision (Accessibility Tree)
-# Audio capture + STT handled natively by the C++ daemon (PortAudio + whisper.cpp)
+# Audio capture + STT handled natively by the Rust daemon (PortAudio + whisper.cpp)

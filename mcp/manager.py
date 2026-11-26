@@ -187,6 +187,14 @@ class MCPManager:
     def get_mcp_tool_names(self) -> set[str]:
         return set(self._tool_to_server.keys())
 
+    def effect_of(self, tool_name: str) -> str:
+        """read | change | external — from the server's MCP tool annotations. Only a tool its server marks
+        `readOnlyHint: true` (and not open-world) runs without asking; no annotation = it may change things."""
+        for t in self.get_all_tools_mcp():
+            if t.get("name") == tool_name:
+                return mcp_effect(t.get("annotations") or {})
+        return "change"
+
     # ── tool execution ──────────────────────────────────────────────
 
     def call_tool(self, tool_name: str, arguments: dict) -> str:
@@ -294,6 +302,19 @@ class MCPManager:
             lines.append(f"  {name}: {'UP' if alive else 'DOWN'}{rss_str} — {names}")
         lines.append(f"  Total: {len(self._tool_to_server)} tool(s)")
         return "\n".join(lines)
+
+
+def mcp_effect(annotations: dict) -> str:
+    """DEMASCAS's effect for an MCP tool from its annotations (MCP spec: readOnlyHint, destructiveHint,
+    openWorldHint). Hints are the server's claims, so they only ever make DEMASCAS MORE careful: read-only needs
+    readOnlyHint true; open-world (posts to the internet, other people) is external even when it says read-only…
+    except plain fetching, which is read."""
+    a = annotations or {}
+    if a.get("readOnlyHint") is True:
+        return "read"
+    if a.get("openWorldHint") is True:
+        return "external"
+    return "change"
 
 
 # ── singleton ───────────────────────────────────────────────────────

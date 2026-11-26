@@ -8,12 +8,13 @@ No new pip dependencies.
 """
 
 import json
-import os
 import time
 import pathlib
 from typing import Optional
 
-_DIR = pathlib.Path.home() / ".demascas"
+from core.utils import data_dir
+
+_DIR = pathlib.Path(data_dir())
 _MEM_PATH = _DIR / "web_memory.json"
 
 # ── Internal state ───────────────────────────────────────────────────
@@ -147,29 +148,6 @@ def get_learned_selector(url: str, element_key: str) -> Optional[str]:
     return elem.get("selector") or None
 
 
-def learn_page_flow(url: str, flow_name: str, steps: list[str]) -> dict:
-    """
-    Record a sequence of steps for a common flow on this site.
-
-    Args:
-        url:        Any URL on the domain
-        flow_name:  E.g. "compose_email", "add_to_cart"
-        steps:      Ordered list of action descriptions
-
-    Returns:
-        {"success": True/False, "message": str}
-    """
-    entry = get_site_memory(url)
-    flows = entry.get("page_flows", {})
-    flows[flow_name] = {
-        "steps": steps,
-        "learned_at": time.time(),
-    }
-    entry["page_flows"] = flows
-    save_site_memory(url, entry)
-    return {"success": True, "message": f"Learned flow '{flow_name}' ({len(steps)} steps) for {_domain_key(url)}"}
-
-
 def learn_obstacle(url: str, obstacle_key: str,
                    selector: str = "", action: str = "") -> dict:
     """
@@ -211,34 +189,6 @@ def set_site_type(url: str, site_type: str) -> dict:
     entry["site_type"] = site_type
     save_site_memory(url, entry)
     return {"success": True, "message": f"Set site type '{site_type}' for {_domain_key(url)}"}
-
-
-def add_note(url: str, note: str) -> dict:
-    """Add a free-form observation note for a domain."""
-    entry = get_site_memory(url)
-    notes = entry.get("notes", [])
-    notes.append({"text": note, "time": time.time()})
-    # Keep last 20 notes
-    entry["notes"] = notes[-20:]
-    save_site_memory(url, entry)
-    return {"success": True, "message": f"Added note for {_domain_key(url)}"}
-
-
-def get_all_domains() -> list[str]:
-    """Return all domains we have memory for."""
-    mem = _load()
-    return sorted(mem.keys())
-
-
-def clear_site_memory(url: str) -> dict:
-    """Clear all memory for a domain."""
-    mem = _load()
-    domain = _domain_key(url)
-    if domain in mem:
-        del mem[domain]
-        _save()
-        return {"success": True, "message": f"Cleared memory for {domain}"}
-    return {"success": True, "message": f"No memory found for {domain}"}
 
 
 def web_memory_summary(url: str) -> str:

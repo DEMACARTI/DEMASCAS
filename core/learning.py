@@ -33,13 +33,14 @@ import hashlib
 import json
 import os
 from datetime import datetime, timezone, timedelta
-from typing import Any
+
+from core.utils import data_dir
 
 # IST offset (matches agent.py / memory.py)
 _IST = timezone(timedelta(hours=5, minutes=30))
 
 # Persistent storage
-_DEMASCAS_DIR = os.path.expanduser("~/.demascas")
+_DEMASCAS_DIR = data_dir()
 _PROFILE_PATH = os.path.join(_DEMASCAS_DIR, "user_profile.json")
 
 # Episode limits — keeps ChromaDB lean on 8 GB
@@ -342,21 +343,22 @@ def _extract_facts(cmd_lower: str, cmd_original: str, profile: dict) -> None:
     """Extract personal facts from the command text."""
     facts = profile.get("facts", [])
 
-    # Name detection
-    name_patterns = [
-        "my name is ", "i am ", "i'm ", "call me ", "they call me ",
-    ]
+    # Name detection — only explicit introductions. "I'm ..." / "I am ..."
+    # are almost never names ("I'm going to break the door", "I'm search").
+    name_patterns = ["my name is ", "they call me ", "call me "]
     for pat in name_patterns:
         if pat in cmd_lower:
             after = cmd_original[cmd_lower.index(pat) + len(pat):].strip()
             name = after.split(".")[0].split(",")[0].split("!")[0].strip()
-            if name and len(name) < 40:
-                # Only extract name from "my name is" and "call me"
-                if pat in ("my name is ", "call me ", "they call me "):
-                    profile["name"] = name
+            words = name.split()
+            # A name is 1-3 alphabetic words ("call me back later" is not)
+            if 1 <= len(words) <= 3 and all(w.isalpha() for w in words) \
+                    and words[0].lower() not in ("back", "later", "when", "if", "at", "on", "in", "a"):
+                profile["name"] = name
                 fact = f"User's name: {name}"
                 if fact not in facts:
                     facts.append(fact)
+            break
 
     # Preference detection
     pref_patterns = [
@@ -410,23 +412,6 @@ def _track_app_usage(tools_used: list[str], profile: dict) -> None:
     profile["app_usage"] = usage
 
 
-def track_app_open(app_name: str) -> None:
-    """
-    Called directly when open_application or activate_application is executed.
-    Tracks which apps the user uses most.  In-memory only — flushed with
-    the next after_command() cycle.  Zero extra disk I/O.
-    """
-    profile = _load_profile()  # returns cache (no disk read)
-    usage = profile.get("app_usage", {})
-    usage[app_name] = usage.get(app_name, 0) + 1
-    # Keep top 20 apps
-    if len(usage) > 20:
-        sorted_apps = sorted(usage.items(), key=lambda x: x[1], reverse=True)
-        usage = dict(sorted_apps[:20])
-    profile["app_usage"] = usage
-    _save_profile(profile)  # marks dirty, no disk write
-
-
 def _detect_correction(
     cmd_lower: str, cmd_original: str, result: str,
     profile: dict, now: datetime,
@@ -451,11 +436,6 @@ def _detect_correction(
         })
         # Keep last 20 corrections
         profile["corrections"] = corrections[-20:]
-
-
-def get_user_profile() -> dict:
-    """Get the current user profile."""
-    return _load_profile()
 
 
 def get_profile_summary() -> str:
@@ -555,7 +535,7 @@ def get_learned_context(query: str) -> str:
 def get_context_for_http(query: str) -> dict:
     """
     Structured version of get_learned_context for the HTTP API.
-    Used by the C++ daemon via /context endpoint.
+    Used by the Rust daemon via /context endpoint.
     """
     profile = _load_profile()
     episodes = get_relevant_episodes(query, top_k=3)
@@ -599,17 +579,6 @@ def after_command(
 def flush() -> None:
     """Force-flush any pending profile writes.  Call at shutdown."""
     _flush_profile_now()
-
-
-def before_command(query: str) -> str:
-    """
-    One-call context hook — called before each LLM invocation.
-    Returns the learned context string to inject, or empty string.
-    """
-    try:
-        return get_learned_context(query)
-    except Exception:
-        return ""
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -884,24 +853,6 @@ def add_person(
     print(f"[👤 PEOPLE] Added/updated: {name}")
 
 
-def get_person(name: str) -> dict | None:
-    """Look up a person by name (case-insensitive)."""
-    people = _load_people()
-    contacts = people.get("contacts", {})
-    key = name.strip().lower()
-
-    # Exact match
-    if key in contacts:
-        return contacts[key]
-
-    # Partial match (first name)
-    for k, v in contacts.items():
-        if key in k or k.startswith(key.split()[0] if key else ""):
-            return v
-
-    return None
-
-
 def find_people(query: str) -> list[dict]:
     """
     Search for people matching a query.
@@ -966,51 +917,3 @@ def get_people_context(query: str) -> str:
     return "[KNOWN PEOPLE]\n" + "\n".join(lines)
 
 
-def extract_names_from_command(command: str) -> list[str]:
-    """
-    Simple heuristic to extract proper names from a command.
-    Looks for capitalized words that aren't common English words.
-    """
-    COMMON_WORDS = {
-        "the", "a", "an", "to", "in", "on", "at", "is", "are", "was",
-        "were", "be", "been", "have", "has", "had", "do", "does", "did",
-        "will", "would", "could", "should", "can", "may", "might", "shall",
-        "must", "need", "this", "that", "these", "those", "for", "with",
-        "from", "about", "into", "through", "after", "before", "between",
-        "under", "over", "up", "down", "out", "off", "then", "than",
-        "when", "where", "how", "what", "which", "who", "whom", "whose",
-        "why", "not", "no", "yes", "all", "each", "every", "both",
-        "few", "more", "most", "other", "some", "such", "only", "own",
-        "same", "so", "very", "just", "also", "and", "but", "or", "nor",
-        "if", "my", "your", "his", "her", "its", "our", "their",
-        "open", "close", "click", "type", "search", "send", "email",
-        "message", "reply", "write", "compose", "draft", "call", "text",
-        "safari", "chrome", "finder", "notes", "mail", "calendar",
-        "hey", "hi", "hello", "please", "thanks", "thank", "good",
-        "great", "ok", "okay", "sure", "right", "well", "now", "here",
-        "there", "i", "me", "we", "you", "he", "she", "it", "they",
-        "morning", "afternoon", "evening", "night", "today", "tomorrow",
-        "tell", "ask", "show", "find", "get", "set", "make",
-    }
-
-    words = command.split()
-    names = []
-    i = 0
-    while i < len(words):
-        word = words[i]
-        # Check if word starts with uppercase and isn't common
-        if (word[0].isupper() and
-                word.lower() not in COMMON_WORDS and
-                len(word) > 1):
-            # Try to grab consecutive capitalized words (full name)
-            name_parts = [word]
-            j = i + 1
-            while j < len(words) and words[j][0].isupper() and words[j].lower() not in COMMON_WORDS:
-                name_parts.append(words[j])
-                j += 1
-            names.append(" ".join(name_parts))
-            i = j
-        else:
-            i += 1
-
-    return names

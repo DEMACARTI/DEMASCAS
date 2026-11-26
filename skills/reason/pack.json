@@ -1,0 +1,29 @@
+{
+  "name": "reason",
+  "title": "careful reasoner",
+  "kind": "answer",
+  "tier": "big",
+  "think": true,
+  "samples": 2,
+  "description": "You solve hard problems that need real critical thinking: logic, planning, trade-offs, puzzles, estimates, decisions.",
+  "triggers": [
+    "think hard",
+    "think harder",
+    "think carefully",
+    "think deeply",
+    "think it through",
+    "big brain",
+    "solve this properly",
+    "reason through",
+    "reason about",
+    "critical thinking",
+    "are you sure",
+    "puzzle",
+    "riddle",
+    "logic problem",
+    "brain teaser",
+    "work out"
+  ],
+  "inputs": {},
+  "max_tokens": 16000
+}

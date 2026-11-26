@@ -3,7 +3,7 @@ DEMASCAS — actuators/web_agent.py
 Autonomous web agent: DOM intelligence, obstacle detection, web search/research,
 goal execution, site-specific agents, and memory-enhanced browsing.
 
-Uses actuators/browser.py for all low-level browser interaction.
+Uses actuators/browser_linux.py for all low-level browser interaction.
 Uses memory/web_memory.py for per-domain persistent learning.
 
 Hard constraints:
@@ -19,31 +19,27 @@ import re
 import urllib.request
 import urllib.parse
 import urllib.error
-import sys
-from typing import Optional
 
-if sys.platform.startswith('linux'):
-    from actuators.browser_linux import (
-        browser_execute_js, browser_get_url, browser_get_title,
-        browser_get_page_text, browser_get_links, browser_get_inputs,
-        browser_get_dom_summary, browser_click, browser_click_text,
-        browser_type, browser_type_by_label, browser_scroll,
-        browser_navigate_and_wait, browser_wait_for_page_load,
-        browser_element_exists, browser_press_key,
-    )
-else:
-    from actuators.browser import (
-        browser_execute_js, browser_get_url, browser_get_title,
-        browser_get_page_text, browser_get_links, browser_get_inputs,
-        browser_get_dom_summary, browser_click, browser_click_text,
-        browser_type, browser_type_by_label, browser_scroll,
-        browser_navigate_and_wait, browser_wait_for_page_load,
-        browser_element_exists, browser_press_key,
-    )
+from actuators.browser_linux import (
+    browser_execute_js,
+    browser_get_url,
+    browser_get_title,
+    browser_get_inputs,
+    browser_get_dom_summary,
+    browser_click,
+    browser_click_text,
+    browser_navigate_and_wait,
+    browser_element_exists,
+    browser_press_key,
+)
+
 from memory.web_memory import (
-    get_site_memory, save_site_memory, record_visit,
-    learn_element, get_learned_selector, learn_obstacle,
-    set_site_type, web_memory_summary,
+    record_visit,
+    learn_element,
+    get_learned_selector,
+    learn_obstacle,
+    set_site_type,
+    web_memory_summary,
 )
 
 
@@ -340,142 +336,6 @@ def web_handle_obstacle(obstacle_type: str = "") -> dict:
 # Web search & research (scraping via Brave, not requests)
 # ══════════════════════════════════════════════════════════════════════
 
-def web_search(query: str) -> dict:
-    """
-    Perform a Google search in Brave Browser and extract results.
-
-    Args:
-        query: Search query.
-
-    Returns:
-        {"success": bool, "message": str} — message contains search results
-    """
-    encoded_query = urllib.parse.quote_plus(query)
-    url = f"https://www.google.com/search?q={encoded_query}"
-
-    nav = browser_navigate_and_wait(url)
-    if not nav["success"]:
-        return nav
-
-    time.sleep(1.5)
-
-    # Handle cookie banner if on Google
-    web_handle_obstacle("cookie_banner")
-
-    # Extract search results via JS
-    js = '''
-    (function() {
-        var results = [];
-        var items = document.querySelectorAll('#search .g, #rso .g');
-        for (var i = 0; i < Math.min(items.length, 8); i++) {
-            var titleEl = items[i].querySelector('h3');
-            var linkEl = items[i].querySelector('a[href]');
-            var snippetEl = items[i].querySelector('.VwiC3b, .IsZvec, [data-sncf]');
-            if (titleEl && linkEl) {
-                results.push({
-                    title: titleEl.innerText,
-                    url: linkEl.href,
-                    snippet: snippetEl ? snippetEl.innerText.substring(0, 200) : ''
-                });
-            }
-        }
-        return JSON.stringify(results);
-    })()
-    '''
-    result = browser_execute_js(js)
-    if not result["success"]:
-        return result
-
-    try:
-        data = json.loads(result.get("value", "[]"))
-        if not data:
-            return {"success": True, "message": "No search results found. Google may be showing a different layout."}
-        lines = []
-        for i, r in enumerate(data, 1):
-            lines.append(f"{i}. {r['title']}\n   {r['url']}\n   {r.get('snippet', '')}")
-        return {"success": True, "message": "\n".join(lines)}
-    except json.JSONDecodeError:
-        return {"success": True, "message": result.get("value", "Could not parse results")}
-
-
-def web_read_article(url: str = "") -> dict:
-    """
-    Read the main text content of a web article/page.
-    If no URL given, reads the current page.
-
-    Args:
-        url: Optional URL to navigate to first. If empty, reads current page.
-
-    Returns:
-        {"success": bool, "message": str} — message is the extracted text
-    """
-    if url:
-        nav = browser_navigate_and_wait(url)
-        if not nav["success"]:
-            return nav
-        time.sleep(1)
-        web_handle_obstacle("cookie_banner")
-
-    # Extract article text
-    text = browser_get_page_text(max_chars=5000)
-    title_info = browser_get_title()
-    title = title_info.get("title", "")
-
-    content = text.get("message", "")
-    if not content or len(content) < 50:
-        return {"success": False, "message": "[-] Could not extract meaningful text from page"}
-
-    return {"success": True, "message": f"[{title}]\n\n{content}"}
-
-
-def web_research(topic: str, num_sources: int = 3) -> dict:
-    """
-    Research a topic using multiple web sources in Brave Browser.
-    Searches, reads top results, and synthesizes findings.
-
-    Args:
-        topic:       Research topic.
-        num_sources: Number of sources to read (default 3, max 5).
-
-    Returns:
-        {"success": bool, "message": str} — synthesized research findings
-    """
-    num_sources = min(max(1, num_sources), 5)
-
-    # Step 1: Search
-    search_result = web_search(topic)
-    if not search_result["success"]:
-        return search_result
-
-    # Parse search results to get URLs
-    urls = []
-    for line in search_result["message"].split("\n"):
-        line = line.strip()
-        if line.startswith("http"):
-            urls.append(line)
-    urls = urls[:num_sources]
-
-    if not urls:
-        return {"success": True, "message": f"Search results:\n{search_result['message']}"}
-
-    # Step 2: Read each source
-    findings = [f"RESEARCH: {topic}\n"]
-    findings.append(f"Sources searched: {len(urls)}\n")
-
-    for i, url in enumerate(urls, 1):
-        article = web_read_article(url)
-        if article["success"]:
-            content = article["message"][:1500]
-            findings.append(f"\n--- Source {i}: {url} ---\n{content}")
-        time.sleep(0.5)
-
-    return {"success": True, "message": "\n".join(findings)}
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Goal execution — multi-step autonomous browsing
-# ══════════════════════════════════════════════════════════════════════
-
 def web_execute_goal(goal: str) -> dict:
     """
     Execute a high-level web browsing goal autonomously.
@@ -515,7 +375,9 @@ def web_execute_goal(goal: str) -> dict:
             if goal_lower.startswith(prefix):
                 query = goal[len(prefix):].strip()
                 break
-        return web_search(query)
+        from core.research import search_text
+        text = search_text(query)
+        return {"success": not text.startswith("[-]"), "message": text}
 
     # Read/research goals
     if any(kw in goal_lower for kw in ["read", "article", "research", "learn about"]):
@@ -524,7 +386,9 @@ def web_execute_goal(goal: str) -> dict:
             if goal_lower.startswith(prefix):
                 topic = goal[len(prefix):].strip()
                 break
-        return web_research(topic)
+        from core.research import answer
+        a = answer(topic, depth="deep")
+        return {"success": a["answered"], "message": a["text"]}
 
     # Navigation goals
     if any(kw in goal_lower for kw in ["go to", "navigate to", "open"]):
@@ -577,8 +441,13 @@ def web_smart_click(element_description: str) -> dict:
         if result.get("success"):
             return result
 
-    # 3) Try clicking by visible text
+    # 3) Try clicking by visible text — as given, then without filler words
+    #    ("the Press me button" → "Press me")
+    core = re.sub(r"^(?:the|a|an)\s+|\s+(?:button|link|tab|icon|field|box|menu|item)$", "",
+                  element_description.strip(), flags=re.I).strip(" '\"")
     result = browser_click_text(element_description)
+    if not result.get("success") and core and core != element_description:
+        result = browser_click_text(core)
     if result.get("success"):
         # Learn this for next time
         if url:

@@ -1,0 +1,86 @@
+{
+  "name": "data",
+  "title": "data analyst",
+  "kind": "files",
+  "tier": "big",
+  "think": "medium",
+  "needs_files": true,
+  "description": "You analyse data files rigorously and explain what they show, with clear charts.",
+  "triggers": [
+    "analyze this spreadsheet",
+    "analyse this spreadsheet",
+    "analyze the spreadsheet",
+    "analyze this data",
+    "analyse this data",
+    "analyze the data",
+    "analyze my data",
+    "csv",
+    "spreadsheet",
+    "excel file",
+    "xlsx",
+    "data analysis",
+    "make charts from",
+    "plot the data",
+    "statistics of"
+  ],
+  "inputs": {
+    "question": {
+      "default": "",
+      "about": "what the user wants to learn from the data"
+    }
+  },
+  "files": [
+    "analysis.py"
+  ],
+  "build": [
+    "{py}",
+    "analysis.py"
+  ],
+  "produces": [
+    "report.md"
+  ],
+  "verify": [
+    {
+      "check": "text_output",
+      "file": "report.md",
+      "min_words": 80
+    },
+    {
+      "check": "images",
+      "files": [
+        "charts/*.png"
+      ],
+      "min": 1
+    },
+    {
+      "check": "vision_review",
+      "ask": "These are charts from a data analysis. Are they correct, labelled and readable?"
+    }
+  ],
+  "max_rounds": 3,
+  "build_timeout": 300,
+  "requires": {
+    "pip": [
+      "pandas",
+      "matplotlib",
+      "openpyxl"
+    ],
+    "py": [
+      "pandas",
+      "matplotlib",
+      "openpyxl"
+    ],
+    "disk_mb": 200
+  },
+  "deliver": {
+    "folder": "Analysis",
+    "noun": "analysis",
+    "open": "report.md",
+    "files": [
+      "report.md",
+      "charts/*.png",
+      "*.csv",
+      "analysis.py"
+    ]
+  }
+}

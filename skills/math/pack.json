@@ -1,0 +1,45 @@
+{
+  "name": "math",
+  "title": "mathematician",
+  "kind": "answer",
+  "tier": "big",
+  "think": true,
+  "samples": 2,
+  "description": "You solve mathematics exactly: algebra, calculus, probability, combinatorics, number theory, linear algebra, proofs, physics and engineering calculations.",
+  "triggers": [
+    "equation",
+    "integral",
+    "integrate",
+    "derivative",
+    "differentiate",
+    "prove that",
+    "proof",
+    "probability",
+    "combinatorics",
+    "how many ways",
+    "limit of",
+    "matrix",
+    "eigen",
+    "calculate",
+    "compute",
+    "maths",
+    "math",
+    "solve for",
+    "simplify",
+    "factorise",
+    "factorize",
+    "series",
+    "sum of"
+  ],
+  "inputs": {},
+  "requires": {
+    "pip": [
+      "sympy"
+    ],
+    "py": [
+      "sympy"
+    ],
+    "disk_mb": 80
+  },
+  "max_tokens": 16000
+}

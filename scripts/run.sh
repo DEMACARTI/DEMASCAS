@@ -2,13 +2,12 @@
 # ═══════════════════════════════════════════════════════════════════
 # DEMASCAS — Run Script
 #
-# Starts the full polyglot stack (4 processes):
-#   1. LLM server             (localhost:11434) — Ollama (Linux) or MLX (macOS)
-#   2. MLX vision server      (localhost:8082)  — Qwen2.5-VL-3B (optional)
-#   3. Python tool micro-service  (localhost:5001)
-#   4. C++ bare-metal daemon      (audio → whisper.cpp → LLM → TTS)
+# Starts the stack (Linux):
+#   1. Ollama                     (localhost:11434) — text, tools and vision in one model
+#   2. Python tool micro-service  (localhost:5001)
+#   3. Rust daemon                (audio → whisper.cpp → LLM → TTS)
 #
-# The C++ daemon runs in the foreground; Ctrl-C stops all processes.
+# The Rust daemon runs in the foreground; Ctrl-C stops all processes.
 #
 # Usage:
 #   chmod +x scripts/run.sh
@@ -20,21 +19,59 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-DAEMON_BIN="daemon/build/demascas_daemon"
+DAEMON_BIN="daemon-rs/target/release/demascas_daemon"
 TOOL_SERVER="server/tool_server.py"
-VLM_SERVER="scripts/start_vlm_server.py"
 VENV_DIR="$(cd "$PROJECT_ROOT/.." && pwd)/venv"
 
+# Local dependencies (portaudio, xdotool, xclip)
+LOCAL_DEPS="$(cd "$PROJECT_ROOT/.." && pwd)/local_portaudio"
+if [ -d "$LOCAL_DEPS/bin" ]; then
+    export PATH="$LOCAL_DEPS/bin:$PATH"
+fi
+if [ -d "$LOCAL_DEPS/lib" ]; then
+    export LD_LIBRARY_PATH="$LOCAL_DEPS/lib:${LD_LIBRARY_PATH:-}"
+fi
+
+# The bundled ALSA in local_portaudio has no PipeWire plugin, so PortAudio
+# falls back to raw hw: devices that reject 16/24 kHz. Use the system plugins.
+if [ "$(uname)" = "Linux" ] && [ -z "${ALSA_PLUGIN_DIR:-}" ]; then
+    for d in /usr/lib/x86_64-linux-gnu/alsa-lib /usr/lib/aarch64-linux-gnu/alsa-lib /usr/lib/alsa-lib; do
+        if [ -f "$d/libasound_module_pcm_pipewire.so" ] || [ -f "$d/libasound_module_pcm_pulse.so" ]; then
+            export ALSA_PLUGIN_DIR="$d"
+            break
+        fi
+    done
+fi
+
 # LLM configuration
-OLLAMA_MODEL="gemma4:31b-cloud"
+OLLAMA_MODEL="${DEMASCAS_LLM_MODEL:-qwen3.5:9b}"   # text, tools and vision in one model (also the troubleshooter / planner / advisor)
+CODE_MODEL="${DEMASCAS_CODE_MODEL:-qwen3-coder:30b}"   # assignment mode + the `code` role (loaded on demand through the slot)
 OLLAMA_PORT=11434
-MLX_TEXT_MODEL="mlx-community/Qwen2.5-3B-Instruct-4bit"
-MLX_TEXT_PORT=8081
-MLX_VL_PORT=8082
+
+# ── Logs (the troubleshooter reads them: core/doctor/selfcheck.py) ───
+
+LOG_DIR="${DEMASCAS_HOME:-$HOME/.demascas}/logs"
+mkdir -p "$LOG_DIR"
+rotate_log() {  # keep 5 × 20 MB
+    local f="$LOG_DIR/$1"
+    if [ -f "$f" ] && [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 20971520 ]; then
+        for i in 4 3 2 1; do [ -f "$f.$i" ] && mv -f "$f.$i" "$f.$((i + 1))"; done
+        mv -f "$f" "$f.1"
+    fi
+}
+# Show each line as before, and append it with a timestamp to the log
+log_to() {
+    local f="$LOG_DIR/$1" line
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        printf '%(%Y-%m-%d %H:%M:%S)T %s\n' -1 "$line" >> "$f"
+    done
+}
 
 # ── Track PIDs for cleanup ──────────────────────────────────────────
 
 PIDS=()
+STARTED_TOOLS=0
 
 cleanup() {
     echo ""
@@ -44,6 +81,9 @@ cleanup() {
             kill "$pid" 2>/dev/null || true
         fi
     done
+    if [ "$STARTED_TOOLS" = 1 ]; then  # the supervisor's child
+        pkill -f "python $TOOL_SERVER" 2>/dev/null || true
+    fi
     for pid in "${PIDS[@]}"; do
         if [ -n "$pid" ]; then
             wait "$pid" 2>/dev/null || true
@@ -51,7 +91,7 @@ cleanup() {
     done
     echo "[*] Done."
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT INT TERM HUP
 
 # ── Preflight checks ────────────────────────────────────────────────
 
@@ -72,136 +112,63 @@ if [ -f "$VENV_DIR/bin/activate" ]; then
     source "$VENV_DIR/bin/activate"
 fi
 
-# ── Load config (API keys, etc.) ────────────────────────────────────
-# Config file: ~/.demascas/config.json
-# If it contains google_api_key / google_cse_id, smart_search uses Google.
-# Otherwise smart_search falls back to DuckDuckGo (always works, no key).
+# Search engines and optional Google API keys (~/.demascas/config.json) are read by core/research.py itself.
 
-CONFIG_FILE="$HOME/.demascas/config.json"
-if [ -f "$CONFIG_FILE" ]; then
-    echo "[*] Loading config from $CONFIG_FILE"
-    # Extract and export API keys using python (reliable JSON parsing)
-    eval "$(python3 -c "
-import json, os
-try:
-    cfg = json.load(open(os.path.expanduser('~/.demascas/config.json')))
-    for k in ('google_api_key', 'google_cse_id'):
-        v = cfg.get(k, '')
-        if v:
-            print(f'export {k.upper()}=\"{v}\"')
-except Exception:
-    pass
-")"
-else
-    echo "[*] No config at $CONFIG_FILE — smart_search will use DuckDuckGo"
+# ── 1. Ollama ─────────────────────────────────────────────────────
+
+# Linux with Ollama
+echo "[*] Checking Ollama..."
+if ! command -v ollama &>/dev/null; then
+    echo "[*] Installing Ollama..."
+    curl -fsSL https://ollama.com/install.sh | sh
 fi
 
-# ── 1. Start LLM server (Ollama for Linux, MLX for macOS) ──────────
+# Start Ollama server if not running
+if ! curl -s "http://127.0.0.1:${OLLAMA_PORT}/api/tags" > /dev/null 2>&1; then
+    echo "[*] Starting Ollama server (localhost:${OLLAMA_PORT})..."
+    ollama serve &
+    OLLAMA_PID=$!
+    PIDS+=($OLLAMA_PID)
+    echo "    PID: $OLLAMA_PID"
 
-echo "[*] Checking for LLM backend..."
-if python -c "import mlx_lm" 2>/dev/null; then
-    # macOS with MLX
-    echo "[*] Starting MLX text server (localhost:${MLX_TEXT_PORT})..."
-    python -m mlx_lm.server \
-        --model "$MLX_TEXT_MODEL" \
-        --port "$MLX_TEXT_PORT" &
-    TEXT_PID=$!
-    PIDS+=($TEXT_PID)
-    echo "    PID: $TEXT_PID"
-
-    echo "[*] Waiting for MLX text server..."
-    for i in $(seq 1 30); do
-        if curl -s "http://127.0.0.1:${MLX_TEXT_PORT}/v1/models" > /dev/null 2>&1; then
-            echo "[✓] MLX text server ready."
+    echo "[*] Waiting for Ollama server..."
+    for i in $(seq 1 15); do
+        if curl -s "http://127.0.0.1:${OLLAMA_PORT}/api/tags" > /dev/null 2>&1; then
+            echo "[✓] Ollama server ready."
             break
         fi
-        if [ "$i" -eq 30 ]; then
-            echo "❌  MLX text server failed to start."
+        if [ "$i" -eq 15 ]; then
+            echo "❌  Ollama server failed to start."
             exit 1
         fi
         sleep 1
     done
-    export DEMASCAS_LLM_ENDPOINT="http://127.0.0.1:${MLX_TEXT_PORT}"
-    echo "[✓] MLX endpoint: $DEMASCAS_LLM_ENDPOINT"
 else
-    # Linux with Ollama
-    echo "[⚠] MLX not found — using Ollama (Linux mode)"
-    echo "[*] Checking Ollama..."
-    if ! command -v ollama &>/dev/null; then
-        echo "[*] Installing Ollama..."
-        curl -fsSL https://ollama.com/install.sh | sh
-    fi
-
-    # Start Ollama server if not running
-    if ! curl -s "http://127.0.0.1:${OLLAMA_PORT}/api/tags" > /dev/null 2>&1; then
-        echo "[*] Starting Ollama server (localhost:${OLLAMA_PORT})..."
-        ollama serve &
-        OLLAMA_PID=$!
-        PIDS+=($OLLAMA_PID)
-        echo "    PID: $OLLAMA_PID"
-
-        echo "[*] Waiting for Ollama server..."
-        for i in $(seq 1 15); do
-            if curl -s "http://127.0.0.1:${OLLAMA_PORT}/api/tags" > /dev/null 2>&1; then
-                echo "[✓] Ollama server ready."
-                break
-            fi
-            if [ "$i" -eq 15 ]; then
-                echo "❌  Ollama server failed to start."
-                exit 1
-            fi
-            sleep 1
-        done
-    else
-        echo "[✓] Ollama server already running."
-    fi
-
-    # Pull model if not present
-    echo "[*] Checking Ollama model: $OLLAMA_MODEL..."
-    if ollama list 2>/dev/null | grep -q "$OLLAMA_MODEL"; then
-        echo "     Model $OLLAMA_MODEL ✓"
-    else
-        echo "[*] Pulling $OLLAMA_MODEL (this may take a while)..."
-        ollama pull "$OLLAMA_MODEL"
-    fi
-
-    export DEMASCAS_LLM_ENDPOINT="http://127.0.0.1:${OLLAMA_PORT}"
-    echo "[✓] Ollama endpoint: $DEMASCAS_LLM_ENDPOINT"
+    echo "[✓] Ollama server already running."
 fi
 
-# ── 2. MLX vision server — LAZY LOAD (disabled by default) ──────────
-# The VLM uses ~1.7GB RAM.  On 8GB M1, running it alongside the text
-# model causes RAM swap and 13-second inference latency.
-# To enable: uncomment the block below, or start manually:
-#   python scripts/start_vlm_server.py &
-# The daemon detects VLM_ENDPOINT_FILE at runtime and uses vision
-# tools only when available.
+# Check or load model
+echo "[*] Checking Ollama model: $OLLAMA_MODEL..."
+if ollama list 2>/dev/null | grep -q "$OLLAMA_MODEL"; then
+    echo "     Model $OLLAMA_MODEL ✓"
+else
+    echo "[*] Pulling $OLLAMA_MODEL (this may take a while)..."
+    ollama pull "$OLLAMA_MODEL"
+fi
 
-# echo "[*] Starting MLX vision server (localhost:${MLX_VL_PORT})..."
-# python "$VLM_SERVER" &
-# VLM_PID=$!
-# PIDS+=($VLM_PID)
-# echo "    PID: $VLM_PID"
-#
-# echo "[*] Waiting for MLX vision server (optional, max 8s)..."
-# for i in $(seq 1 8); do
-#     if curl -s "http://127.0.0.1:${MLX_VL_PORT}/v1/models" > /dev/null 2>&1; then
-#         echo "[✓] MLX vision server ready."
-#         break
-#     fi
-#     if [ "$i" -eq 8 ]; then
-#         echo "[⚠] MLX vision server not ready after 8s — continuing without VLM."
-#     fi
-#     sleep 1
-# done
+export DEMASCAS_LLM_ENDPOINT="http://127.0.0.1:${OLLAMA_PORT}"
+export DEMASCAS_LLM_MODEL="$OLLAMA_MODEL"
+export DEMASCAS_VLM_MODEL="$OLLAMA_MODEL"
+export DEMASCAS_VLM_ENDPOINT="http://127.0.0.1:${OLLAMA_PORT}"
+echo "[✓] Ollama endpoint: $DEMASCAS_LLM_ENDPOINT (Model: $OLLAMA_MODEL)"
 
-echo "[*] VLM server disabled (lazy-load mode for 8GB RAM). Start manually if needed."
-
-# Export discovered VLM endpoint (written by start_vlm_server.py probe thread)
-VLM_ENDPOINT_FILE="$HOME/.demascas/vlm_endpoint.txt"
-if [ -f "$VLM_ENDPOINT_FILE" ]; then
-    export DEMASCAS_VLM_ENDPOINT=$(cat "$VLM_ENDPOINT_FILE")
-    echo "[✓] VLM endpoint: $DEMASCAS_VLM_ENDPOINT"
+# Assignment mode writes code with a dedicated coder model (optional)
+export DEMASCAS_CODE_MODEL="$CODE_MODEL"
+if ollama list 2>/dev/null | grep -q "$CODE_MODEL"; then
+    echo "     Code model $CODE_MODEL ✓"
+else
+    echo "⚠️   Code model $CODE_MODEL missing — assignment mode can't write code."
+    echo "     Install with: ollama pull $CODE_MODEL"
 fi
 
 # Export LLM endpoint (or empty if not running)
@@ -211,11 +178,33 @@ fi
 
 # ── 3. Start Python tool server ─────────────────────────────────────
 
-echo "[*] Starting Python tool server (localhost:5001)..."
-python "$TOOL_SERVER" &
-TOOL_PID=$!
-PIDS+=($TOOL_PID)
-echo "    PID: $TOOL_PID"
+if curl -s "http://127.0.0.1:5001/health" | grep -q '"status"' 2>/dev/null; then
+    echo "[✓] Tool server already running on localhost:5001 — reusing it."
+else
+    echo "[*] Starting Python tool server (localhost:5001)..."
+    # Supervised: restarted if it crashes (at most 3 times in 10 minutes)
+    (
+        starts=()
+        while true; do
+            rotate_log tools.log
+            PYTHONUNBUFFERED=1 python "$TOOL_SERVER" 2>&1 | log_to tools.log || true
+            now=$(date +%s)
+            recent=()
+            for t in "${starts[@]}"; do [ $((now - t)) -lt 600 ] && recent+=("$t"); done
+            starts=("${recent[@]}" "$now")
+            if [ "${#starts[@]}" -gt 3 ]; then
+                echo "[!] The tool server keeps crashing — not restarting it again. See $LOG_DIR/tools.log" | log_to tools.log
+                break
+            fi
+            echo "[!] The tool server stopped — restarting it." | log_to tools.log
+            sleep 2
+        done
+    ) &
+    TOOL_PID=$!
+    PIDS+=($TOOL_PID)
+    STARTED_TOOLS=1
+    echo "    PID: $TOOL_PID (supervisor; logs in $LOG_DIR)"
+fi
 
 # Wait for tool server /health endpoint
 echo "[*] Waiting for tool server..."
@@ -231,14 +220,14 @@ for i in $(seq 1 15); do
     sleep 1
 done
 
-# ── 4. Start C++ daemon in foreground ───────────────────────────────
+# ── 4. Start Rust daemon in foreground ──────────────────────────────
 
-echo "[*] Starting C++ daemon..."
+echo "[*] Starting Rust daemon..."
 echo ""
-cd daemon
+cd daemon-rs
 
-# sherpa-onnx shared libraries (Linux: LD_LIBRARY_PATH, macOS: DYLD_LIBRARY_PATH)
+# sherpa-onnx shared libraries
 export LD_LIBRARY_PATH="${PWD}/models/sherpa-onnx/lib:${LD_LIBRARY_PATH:-}"
-export DYLD_LIBRARY_PATH="${PWD}/models/sherpa-onnx/lib:${DYLD_LIBRARY_PATH:-}"
 
-./build/demascas_daemon
+rotate_log daemon.log
+./target/release/demascas_daemon "$@" 2>&1 | log_to daemon.log

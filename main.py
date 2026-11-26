@@ -1,10 +1,10 @@
 """
 DEMASCAS — main.py
 Entry point: Launches the Python tool server that the bare-metal
-C++ daemon connects to over HTTP.
+Rust daemon connects to over HTTP.
 
 Architecture (polyglot):
-  C++ daemon (daemon/build/demascas_daemon)
+  Rust daemon (daemon-rs/target/release/demascas_daemon)
     → PortAudio mic capture + whisper.cpp STT
     → Streaming Ollama (libcurl NDJSON)
     → Streaming TTS with barge-in interrupt
@@ -19,7 +19,7 @@ Architecture (polyglot):
 
 Usage:
     python main.py              # start tool server (port 5001)
-    ./daemon/build/demascas_daemon  # start voice engine (separate terminal)
+    ./daemon-rs/target/release/demascas_daemon  # start voice engine (separate terminal)
 """
 
 import os
@@ -35,13 +35,13 @@ def main() -> None:
     print("   DEMASCAS SYSTEM CORE INITIALIZED     ")
     print("========================================")
     print("[*] Starting Python tool server...")
-    print("[*] The C++ daemon connects to this server over HTTP.")
+    print("[*] The Rust daemon connects to this server over HTTP.")
     print("[*] Launch the daemon separately:")
-    print("      ./daemon/build/demascas_daemon\n")
+    print("      ./daemon-rs/target/release/demascas_daemon\n")
 
     from server.tool_server import app  # noqa: E402
 
-    # Run the Flask tool server — the C++ daemon talks to this.
+    # Run the Flask tool server — the Rust daemon talks to this.
     # threaded=True so the daemon can make concurrent tool calls.
     app.run(host="127.0.0.1", port=5001, threaded=True)
 

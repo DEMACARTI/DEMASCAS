@@ -19,11 +19,13 @@ import hashlib
 import os
 from datetime import datetime, timezone, timedelta
 
+from core.utils import data_dir
+
 # Indian Standard Time offset (matches agent.py)
 _IST = timezone(timedelta(hours=5, minutes=30))
 
 # Persistent storage location
-_MEMORY_DIR = os.path.expanduser("~/.demascas/memory")
+_MEMORY_DIR = data_dir("memory")
 
 # Lazy-loaded ChromaDB client & collection
 _client = None

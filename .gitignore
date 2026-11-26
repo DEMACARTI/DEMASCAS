@@ -17,20 +17,19 @@ __pycache__/
 Thumbs.db
 
 # Whisper GGML models (auto-downloaded by scripts/build.sh)
-daemon/models/*.bin
+daemon-rs/models/*.bin
 
-# C++ build artifacts
-daemon/build/
+# Native build artifacts
 *.o
 *.a
 *.so
 *.dylib
 
 # Large model directories (auto-downloaded by build.sh)
-daemon/models/kokoro-en-v0_19/
-daemon/models/sherpa-onnx/
-daemon/models/piper/
-daemon/models/ggml-*.bin
+daemon-rs/models/kokoro-en-v0_19/
+daemon-rs/models/sherpa-onnx/
+daemon-rs/models/piper/
+daemon-rs/models/ggml-*.bin
 
 # Memory and user data (contains personal information)
 .memory/
@@ -79,3 +78,8 @@ env/
 .venv/
 env.bak/
 venv.bak/
+
+# Speech models (downloaded by scripts/build_linux.sh)
+daemon-rs/models/kokoro-multi-lang-v1_0/
+daemon-rs/models/sherpa-onnx-kws-*/
+daemon-rs/models/*.onnx

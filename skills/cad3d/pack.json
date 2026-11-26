@@ -1,0 +1,71 @@
+{
+  "name": "cad3d",
+  "title": "3D CAD designer",
+  "kind": "files",
+  "tier": "big",
+  "think": "medium",
+  "description": "You design precise, printable 3D parts in OpenSCAD.",
+  "triggers": [
+    "3d model",
+    "3d print",
+    "3d printable",
+    "openscad",
+    "stl",
+    "cad model",
+    "enclosure",
+    "bracket",
+    "model a",
+    "design a part",
+    "case for"
+  ],
+  "inputs": {
+    "dimensions": {
+      "default": "",
+      "about": "sizes in mm"
+    },
+    "printer": {
+      "default": "FDM, 0.4 mm nozzle",
+      "about": "printing constraints"
+    }
+  },
+  "files": [
+    "model.scad"
+  ],
+  "build": [
+    "openscad",
+    "-o",
+    "model.stl",
+    "model.scad"
+  ],
+  "produces": [
+    "model.stl"
+  ],
+  "verify": [
+    {
+      "check": "log",
+      "name": "geometry",
+      "fail_if": "not a valid 2-manifold|ERROR:|Parser error|Current top level object is empty",
+      "explain": "OpenSCAD reported a geometry problem"
+    }
+  ],
+  "max_rounds": 3,
+  "requires": {
+    "apt": [
+      "openscad"
+    ],
+    "bin": [
+      "openscad"
+    ],
+    "disk_mb": 120
+  },
+  "deliver": {
+    "folder": "3D",
+    "noun": "3D model",
+    "open": "model.stl",
+    "files": [
+      "model.scad",
+      "model.stl",
+      "README.md"
+    ]
+  }
+}

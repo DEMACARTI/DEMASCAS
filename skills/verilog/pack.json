@@ -1,0 +1,81 @@
+{
+  "name": "verilog",
+  "title": "digital chip designer",
+  "kind": "files",
+  "tier": "big",
+  "think": "medium",
+  "description": "You design synthesizable digital logic in Verilog/SystemVerilog and verify it with testbenches.",
+  "triggers": [
+    "verilog",
+    "systemverilog",
+    "vhdl",
+    "fpga",
+    "rtl",
+    "chip design",
+    "digital logic",
+    "hdl",
+    "asic",
+    "state machine in hardware",
+    "testbench"
+  ],
+  "inputs": {
+    "top": {
+      "default": "top",
+      "about": "name of the top module"
+    }
+  },
+  "files": [
+    "design.v",
+    "tb.v"
+  ],
+  "build": [
+    "bash",
+    "-c",
+    "iverilog -g2012 -Wall -o sim design.v tb.v && vvp -n sim"
+  ],
+  "produces": [],
+  "verify": [
+    {
+      "check": "log",
+      "name": "testbench",
+      "pass_if": "TEST PASSED",
+      "fail_if": "TEST FAILED|^ERROR|error:",
+      "explain": "the testbench didn't pass"
+    },
+    {
+      "check": "command",
+      "name": "synthesis",
+      "run": [
+        "yosys",
+        "-q",
+        "-p",
+        "read_verilog -sv design.v; synth -auto-top; stat"
+      ],
+      "fail_if": "ERROR|Latch inferred|latch",
+      "explain": "yosys couldn't synthesize it cleanly (or inferred a latch)"
+    }
+  ],
+  "max_rounds": 4,
+  "requires": {
+    "apt": [
+      "iverilog",
+      "yosys"
+    ],
+    "bin": [
+      "iverilog",
+      "yosys"
+    ],
+    "disk_mb": 250
+  },
+  "deliver": {
+    "folder": "Verilog",
+    "noun": "design",
+    "open": "README.md",
+    "files": [
+      "design.v",
+      "tb.v",
+      "README.md",
+      "*.vcd"
+    ]
+  }
+}

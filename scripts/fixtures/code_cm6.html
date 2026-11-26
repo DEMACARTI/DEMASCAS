@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset=utf-8><title>CodeMirror6 Problem</title>
+<style>body{display:flex;gap:16px;font-family:sans-serif;margin:0}#stmt{width:45%;height:100vh;overflow-y:auto;padding:12px}#right{flex:1;padding:12px}#editor{height:320px;border:1px solid #888}</style></head><body><script>window.__ready = false;</script>
+<div id=stmt>
+<h1>Add Two Numbers</h1>
+<p>You are given <span class="katex"><span class="katex-mathml"><math><semantics><mrow></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span></span> test cases. For each, print the sum of the two integers A and B.</p>
+<h3>Input Format</h3>
+<p>The first line contains T. Each of the next T lines contains A and B.</p>
+<h3>Output Format</h3>
+<p>For each test case, print A + B on its own line.</p>
+<h3>Constraints</h3>
+<p><span class="katex"><span class="katex-mathml"><math><semantics><mrow></mrow><annotation encoding="application/x-tex">1 \le T \le 1000,\ 0 \le A, B \le 10^9</annotation></semantics></math></span></span></p>
+<h3>Sample Input 1</h3>
+<pre>2
+1 2
+30 40</pre>
+<h3>Sample Output 1</h3>
+<pre>3
+70</pre>
+</div><div id=right>
+<select id=lang><option>C++17 (gcc 13)</option><option>Python 3.11</option><option>Java 21</option></select>
+<div id=editor></div>
+<div class="toolbar"><button id="run">Run</button> <button id="submit">Submit</button></div>
+<div class="output-panel" id="output"></div>
+<script>
+window.__submitted = false;
+document.getElementById('run').onclick = () => {
+  const out = document.getElementById('output');
+  out.innerText = 'Running...';
+  setTimeout(() => { out.innerText = 'Your Output:\n3\n70\nStatus: Passed'; }, 800);
+};
+document.getElementById('submit').onclick = () => {
+  window.__submitted = true;
+  document.getElementById('output').innerText = 'Verdict: Accepted';
+};
+</script>
+</div><script type=module>import {EditorView, basicSetup} from "https://esm.sh/codemirror@6.0.1";
+   new EditorView({doc:"// starter", extensions:[basicSetup], parent:document.getElementById("editor")}); window.__ready = true;</script></body></html>

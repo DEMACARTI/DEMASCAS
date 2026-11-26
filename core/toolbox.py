@@ -307,7 +307,7 @@ TOOLS = [
         "function": {
             "name": "list_running_applications",
             "description": (
-                "Returns a list of all currently running user-facing macOS "
+                "Returns a list of all currently running user-facing "
                 "applications. Use this when the user asks 'what apps are open', "
                 "'which windows are running', or you need to know what's open "
                 "before performing an action on a specific app."
@@ -315,6 +315,46 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {},
+                "required": [],
+            },
+        },
+    },
+
+    {
+        "type": "function",
+        "function": {
+            "name": "list_installed_applications",
+            "description": (
+                "Returns the names and count of all applications installed on "
+                "this computer. Use this when the user asks which apps are "
+                "installed or how many apps they have, or when open_application "
+                "cannot find an app and you need its exact name."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "describe_screen",
+            "description": (
+                "Takes a screenshot and uses the vision model to describe what "
+                "is currently on the screen. Use this when the user asks what is "
+                "on the screen, what they are looking at, or a question about "
+                "something visible on screen."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "Optional specific question about the screen, e.g. 'what error is shown?'",
+                    },
+                },
                 "required": [],
             },
         },
@@ -354,7 +394,8 @@ TOOLS = [
         "function": {
             "name": "create_file",
             "description": (
-                "Creates a new file at the given path with optional text content. "
+                "Creates a new FILE at the given path with optional text content. "
+                "For folders/directories use create_folder instead. "
                 "Parent directories are created automatically. "
                 "IMPORTANT: You MUST ask the user for verbal confirmation BEFORE calling this tool. "
                 "Say something like 'I will create a file called X at Y. Should I proceed?' "
@@ -380,9 +421,31 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "create_folder",
+            "description": (
+                "Creates a new folder (directory). Use this — NOT create_file — whenever "
+                "the user asks for a folder or directory. Parent folders are created automatically. "
+                "IMPORTANT: You MUST ask the user for verbal confirmation BEFORE calling this tool. "
+                "Use the exact name the user said (\"folder called test\" → '~/Downloads/test')."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "folder_path": {
+                        "type": "string",
+                        "description": "Path for the new folder (e.g. '~/Downloads/test', '~/Documents/projects').",
+                    },
+                },
+                "required": ["folder_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "delete_file",
             "description": (
-                "Deletes a file by moving it to the macOS Trash (recoverable). "
+                "Deletes a file by moving it to the Trash (recoverable). "
                 "IMPORTANT: You MUST ask the user for verbal confirmation BEFORE calling this tool. "
                 "Say something like 'I will delete the file X. Are you sure?' "
                 "and ONLY call this tool AFTER the user confirms with 'yes', 'go ahead', 'do it', etc. "
@@ -457,6 +520,497 @@ TOOLS = [
     # ------------------------------------------------------------------
     # Persistent memory
     # ------------------------------------------------------------------
+    {
+        "type": "function",
+        "function": {
+            "name": "system_check",
+            "description": "Check the computer for problems and offer fixes: errors in the logs, failed "
+                           "services, broken drivers/devices, broken files, full disks and space to free, "
+                           "slow startup, missing updates, security issues. depth='deep' also scans for "
+                           "viruses/rootkits and checks disk health (asks for the password in a terminal). "
+                           "Use for 'check my system', 'optimize my computer', 'why is it slow', 'scan for viruses'.",
+            "parameters": {"type": "object", "properties": {
+                "depth": {"type": "string", "enum": ["quick", "deep"]},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "doctor_status",
+            "description": "How the running system check is going, or what the last one found.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "doctor_fix",
+            "description": "Fix the problems the last system check found (returns a plan to approve). "
+                           "which='safe' (default) or 'all' (also updates, model and cache removals); "
+                           "'diagnosis' = the fix the last troubleshoot investigation found.",
+            "parameters": {"type": "object", "properties": {
+                "which": {"type": "string", "enum": ["safe", "all", "diagnosis"]},
+                "exclude": {"type": "string", "description": "Areas to leave alone, comma-separated: storage, "
+                                                             "updates, security, errors, files, drivers"},
+                "only": {"type": "string", "description": "Only these areas, comma-separated"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_skill",
+            "description": "Look on GitHub for a skill (instructions in the open Agent Skills format) that teaches how to do something \u2014 'find a skill for Excel formulas'. Proposes one with a permissive license; nothing is added without a yes.",
+            "parameters": {"type": "object", "properties": {"topic": {"type": "string", "description": "What the skill should be about"}}, "required": ["topic"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_skill",
+            "description": "Remove a skill the user added ('forget the excel skill').",
+            "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "The skill's name"}}, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_addons",
+            "description": "The add-on tool servers (MCP) DEMASCAS can add \u2014 git, fetch, time, sqlite \u2014 and which are on.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_addon",
+            "description": "Add an add-on tool server (MCP) from DEMASCAS's curated list ('add the git tools'). Says what it does and asks first.",
+            "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "git | fetch | time | sqlite"}}, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "remove_addon",
+            "description": "Turn an add-on tool server off.",
+            "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "The add-on's name"}}, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_snapshot",
+            "description": "See the current web page as the browser's accessibility tree: headings, text, every list "
+                           "row and link, numbered [n]. With `question` (e.g. 'problem 3', 'the Run button') the "
+                           "matching parts come first. Use it to find things on a page, then browser_click_ref(n).",
+            "parameters": {"type": "object", "properties": {
+                "question": {"type": "string", "description": "What you're looking for on the page"}},
+                "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click_ref",
+            "description": "Click element [n] from the last browser_snapshot; says where the page went (check it).",
+            "parameters": {"type": "object", "properties": {
+                "ref": {"type": "integer", "description": "The number shown as [n] in browser_snapshot"}},
+                "required": ["ref"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document",
+            "description": "Read a document file — PDF, Word, PowerPoint, Excel, HTML, CSV — as text with its tables. "
+                           "With `question`, the parts about it come first. Find the file with find_file first.",
+            "parameters": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The file's path (~/… allowed)"},
+                "question": {"type": "string", "description": "What you need from it"}},
+                "required": ["path"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "calculate",
+            "description": "Compute maths or dates exactly — never do arithmetic in your head. A Python expression: "
+                           "numbers, + - * / ** %, math functions (sqrt, log, round…), date(y, m, d), today(), now(), "
+                           "days_between(a, b), months_between(a, b), add_days(d, n), add_months(d, n), weekday(d). "
+                           "E.g. 'days until New Year' → days_between(today(), date(2027, 1, 1)).",
+            "parameters": {"type": "object", "properties": {
+                "expression": {"type": "string", "description": "The expression to compute"}},
+                "required": ["expression"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "updates_check",
+            "description": "Check for software/OS updates (system packages, security fixes, snaps) and offer to "
+                           "install them — 'check for updates', 'is my Ubuntu up to date'.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "updates_install",
+            "description": "Install the waiting updates (a plan: one terminal, one password).",
+            "parameters": {"type": "object", "properties": {
+                "security_only": {"type": "boolean"}}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "last_understanding",
+            "description": "Say how DEMASCAS understood the last request (its route and the limits it kept) — "
+                           "'what did you understand', 'what did you think I meant'.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "undo_change",
+            "description": "Undo the last change DEMASCAS made (a setting, a fix, a command, a deleted file, closed "
+                           "tabs, a quit app) — 'undo that', 'put it back', 'undo what you did'.",
+            "parameters": {"type": "object", "properties": {
+                "which": {"type": "string", "description": "'last' (default) or a change id"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_changes",
+            "description": "Say what DEMASCAS changed on this computer: 'what did you change today'.",
+            "parameters": {"type": "object", "properties": {
+                "since": {"type": "string", "description": "'today' (default), 'yesterday', '3 pm', '2 hours'"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "undo_since",
+            "description": "Undo every change DEMASCAS made since a time: 'undo everything you did today'.",
+            "parameters": {"type": "object", "properties": {
+                "when": {"type": "string", "description": "'today', '3 pm', '2 hours'"},
+            }, "required": ["when"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "undo_plan",
+            "description": "Undo all the changes the last plan made ('undo the plan').",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ask_specialist",
+            "description": "Hand hard or specialised work to a much stronger model (runs in the background, "
+                           "result checked by real tools, then saved and announced): presentations/slides, "
+                           "posters/flyers, reports/essays, diagrams/flowcharts, data analysis of a CSV/Excel file, "
+                           "PCB circuits, Verilog/FPGA designs, 3D-printable models, code with tests, hard maths, "
+                           "careful reasoning ('think hard about…'). Use this instead of doing such work yourself.",
+            "parameters": {"type": "object", "properties": {
+                "task": {"type": "string", "description": "The full request in the user's words, with every detail they gave"},
+                "pack": {"type": "string", "description": "Optional skill: slides, poster, document, diagram, data, pcb, verilog, cad3d, code, math, reason"},
+            }, "required": ["task"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "specialist_status",
+            "description": "How the current specialist job (slides, poster, maths…) is going.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "specialist_result",
+            "description": "The last specialist job's result: the answer and its working, or what was made and where.",
+            "parameters": {"type": "object", "properties": {
+                "what": {"type": "string", "description": "'working' (default) or 'report' to open the full report"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_specialist",
+            "description": "Stop the current specialist job ('stop thinking').",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_skills",
+            "description": "Which specialist skills DEMASCAS has and which need installing.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "skills_disk_usage",
+            "description": "How much disk space the specialist skills and models use.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "install_skill",
+            "description": "Install the tools a specialist skill needs (only after the user agreed).",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "Skill name: slides, poster, pcb, verilog, cad3d, diagram, data…"},
+            }, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "remove_skill",
+            "description": "Uninstall what DEMASCAS installed for a skill, to free disk space.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "Skill name"},
+            }, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "troubleshoot",
+            "description": "Investigate a specific problem and fix it: 'my wifi keeps dropping', 'Brave keeps "
+                           "crashing', 'the sound stopped', 'you stopped talking'. Reads logs, tests theories, "
+                           "searches online if needed, fixes what's safe and asks for the rest. Runs in the "
+                           "background and reports back by voice. Use this instead of guessing commands.",
+            "parameters": {"type": "object", "properties": {
+                "symptom": {"type": "string", "description": "The problem in the user's words"},
+            }, "required": ["symptom"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "readiness_report",
+            "description": "How prepared this computer is for emergencies: recent snapshot, root helper, rescue kit, "
+                           "drivers built for the next reboot, disk space.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "prepare_rescue_kit",
+            "description": "Prepare for emergencies: keep the working kernel/driver packages, firmware, offline help "
+                           "pages and a recovery guide (≤5 GB), in the background.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "whats_connected",
+            "description": "What's plugged in or paired right now: USB devices (phones, drives, boards, docks), "
+                           "Bluetooth devices, external screens.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "device_status",
+            "description": "Check whether a connected device works and why not: 'is my phone connected', 'why "
+                           "isn't my Arduino showing up', 'is the USB drive OK'. Checks the driver and that it "
+                           "appears where it should.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "The device in the user's words (phone, arduino, drive…)"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "watch_report",
+            "description": "What DEMASCAS is watching on this computer (live logs, devices, network, power, checks) "
+                           "and anything notable today.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "phone_import_photos",
+            "description": "Copy new photos and videos from a connected phone (Android or iPhone) to Pictures. "
+                           "Never deletes anything from the phone.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "scan_usb_drive",
+            "description": "Virus-scan the USB drive that's plugged in (read-only).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "nearby_computers",
+            "description": "Find other computers/phones nearby on the same network or a direct cable.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "send_to_device",
+            "description": "Send one file to another computer or phone on the same network via a private link "
+                           "that stops working after a few minutes.",
+            "parameters": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The file to send"},
+                "minutes": {"type": "integer", "description": "How long the link works (default 10)"},
+            }, "required": ["path"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "troubleshoot_status",
+            "description": "How the current investigation is going, or what the last one found.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "troubleshoot_cancel",
+            "description": "Stop the current investigation.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_fix",
+            "description": "Forget a fix the troubleshooter remembered ('forget that fix').",
+            "parameters": {"type": "object", "properties": {
+                "what": {"type": "string", "description": "Which problem's fix; empty = the last one"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "doctor_report",
+            "description": "Open the full report of the last system check.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "doctor_cancel",
+            "description": "Stop the running system check.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_routine",
+            "description": "Run one of the user's learned routines by name: 'do my morning setup', "
+                           "'start my usual', 'set up for coding'.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "The routine's name or what it's for"},
+            }, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_routines",
+            "description": "Say which routines DEMASCAS has learned from watching the user "
+                           "('what routines have you learned', 'what do you know about how I work').",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "teach_routine",
+            "description": "Learn a routine by watching: action='start' when the user says 'watch me, this is "
+                           "my study setup'; action='stop' when they say 'done, save it'.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["start", "stop"]},
+                "name": {"type": "string", "description": "What to call the routine"},
+            }, "required": ["action"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_routine",
+            "description": "Stop suggesting and drop a learned routine ('forget my evening routine').",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string"},
+            }, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "activity_summary",
+            "description": "What the user did on this computer, learned by watching apps, sites, "
+                           "terminal commands and files: 'what did I do today', 'how long was I on "
+                           "YouTube this week', 'what was I working on yesterday'.",
+            "parameters": {"type": "object", "properties": {
+                "period": {"type": "string", "description": "today, yesterday, this week, last hour, last 3 days"},
+                "about": {"type": "string", "description": "Optional app or site to total, e.g. YouTube, VS Code"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pause_learning",
+            "description": "Stop watching the user's activity for a while ('pause learning', 'stop watching me for an hour').",
+            "parameters": {"type": "object", "properties": {
+                "minutes": {"type": "number", "description": "How long, in minutes (default 60)"},
+            }, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "resume_learning",
+            "description": "Start watching and learning from the user's activity again.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_activity",
+            "description": "Delete recorded activity: 'forget today', 'forget the last hour', "
+                           "'forget everything about YouTube', 'forget everything'.",
+            "parameters": {"type": "object", "properties": {
+                "scope": {"type": "string", "description": "today, yesterday, last hour, everything, or an app/site name"},
+            }, "required": ["scope"]},
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -948,32 +1502,6 @@ TOOLS = [
             },
         },
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "web_research_and_report",
-            "description": (
-                "Performs structured web research on a topic and returns a synthesized "
-                "spoken summary. Searches the web, reads top results, and combines "
-                "findings into a coherent report. Use when the user asks to 'research X', "
-                "'find out about X', 'give me a summary of X', etc."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "topic": {
-                        "type": "string",
-                        "description": "The topic to research (e.g. 'latest MacBook Pro features', 'best restaurants in Delhi').",
-                    },
-                    "depth": {
-                        "type": "string",
-                        "description": "'brief' (3-4 sentences) or 'detailed' (6-8 sentences). Default: brief.",
-                    },
-                },
-                "required": ["topic"],
-            },
-        },
-    },
     # ------------------------------------------------------------------
     # File Search & Open
     # ------------------------------------------------------------------
@@ -987,7 +1515,9 @@ TOOLS = [
                 "Use this FIRST when the user asks to open, find, or locate a specific file. "
                 "Then use open_file with the first_match_path from the result. "
                 "Supports filtering by extension (pdf, pptx, docx, etc.). "
-                "ALWAYS use ~/Downloads, ~/Documents, ~/Desktop as folder paths — NEVER use /Users/name/. "
+                "ALWAYS use ~, ~/Downloads, ~/Documents, ~/Desktop as folder paths — NEVER use /Users/name/ or /home/name/. "
+                "If the user says 'home directory', use folder='~'. If the file isn't in the given folder, "
+                "the whole home folder is searched automatically. "
                 "If the user gives no specific filename, pass partial_name as empty string to list all files of that type. "
                 "NEVER use 'FILE', 'file', 'a', 'the', or the extension word itself as partial_name."
             ),
@@ -996,7 +1526,7 @@ TOOLS = [
                 "properties": {
                     "folder": {
                         "type": "string",
-                        "description": "The folder to search in (e.g. '~/Downloads', '~/Desktop', '~/Documents').",
+                        "description": "The folder to search in (e.g. '~', '~/Downloads', '~/Desktop', '~/Documents').",
                     },
                     "partial_name": {
                         "type": "string",
@@ -1016,10 +1546,12 @@ TOOLS = [
         "function": {
             "name": "open_file",
             "description": (
-                "Opens a file at the given absolute path using its default macOS application. "
+                "Opens a file at the given absolute path using its default application. "
                 "Use this AFTER find_file to open a file that was found — pass the first_match_path "
                 "from find_file's result as the file_path. "
-                "Works with any file type: PDFs open in Preview, .pptx in Keynote/PowerPoint, etc. "
+                "NEVER invent a filename or path (e.g. 'last_document.pdf') — only pass paths "
+                "returned by find_file or list_files_in_folder. "
+                "Works with any file type: PDFs, .docx, .pptx, images, etc. "
                 "Path is automatically resolved — hallucinated usernames are corrected."
             ),
             "parameters": {
@@ -1027,7 +1559,7 @@ TOOLS = [
                 "properties": {
                     "file_path": {
                         "type": "string",
-                        "description": "Full absolute path to the file (e.g. '/Users/daksh/Downloads/SIH2025.pdf').",
+                        "description": "Full path to the file, exactly as returned by find_file (e.g. '~/Downloads/SIH2025.pdf').",
                     },
                 },
                 "required": ["file_path"],
@@ -1042,25 +1574,34 @@ TOOLS = [
         "function": {
             "name": "smart_search",
             "description": (
-                "Searches the web intelligently with caching and multi-source fallback. "
-                "Chain: fact cache → Google Custom Search → DuckDuckGo fallback. "
-                "Use this for any factual question, real-time info, prices, people, events, etc. "
-                "Automatically caches results so repeated queries are instant. "
-                "Prefer this over search_web for all general knowledge and real-time queries."
+                "Answer a question from the web: searches Google and DuckDuckGo, reads the best pages and answers "
+                "in a few sentences, each checked against its source (sources are named). Use for any factual or "
+                "current question: prices, people, events, versions, how something works. Repeat questions are instant."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "The search query (e.g. 'current price of gold', 'who is the PM of India').",
-                    },
-                    "ttl_hours": {
-                        "type": "number",
-                        "description": "Cache TTL in hours. Default 24. Use 0 for always-fresh results.",
-                    },
+                    "query": {"type": "string", "description": "The question, e.g. 'who is the PM of India'."},
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "research",
+            "description": (
+                "Research a topic thoroughly: more pages, the bigger model, every claim checked against its source, "
+                "agreements between sources marked. Use when the user says 'research', 'find out everything about', "
+                "'look into it properly', 'compare'. Slower (a minute or more)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "What to research"},
+                },
+                "required": ["question"],
             },
         },
     },
@@ -1112,7 +1653,7 @@ TOOLS = [
     },
 
     # ==================================================================
-    # Brave Browser Automation (JS injection via AppleScript)
+    # Brave Browser Automation (JavaScript in the page, over CDP)
     # ==================================================================
     {
         "type": "function",
@@ -1222,6 +1763,36 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "media_control",
+            "description": "Pause, resume or skip whatever is playing (YouTube in the browser, Spotify, VLC…). "
+                           "Use for 'pause the song', 'resume', 'next song', 'go back'.",
+            "parameters": {"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["pause", "play", "toggle", "next", "previous", "stop"]},
+            }, "required": ["action"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_tab_summary",
+            "description": "Answer questions about the user's open Brave tabs: how many are open, "
+                           "which sites, and how many are duplicates. Read-only — use this, never "
+                           "keyboard shortcuts, to count or inspect tabs.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_close_duplicate_tabs",
+            "description": "Close Brave tabs that show the same page as another open tab. "
+                           "Asks the user to confirm first.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "browser_list_tabs",
             "description": "List all open tabs in Brave Browser with titles and URLs.",
             "parameters": {"type": "object", "properties": {}, "required": []},
@@ -1231,16 +1802,18 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "browser_switch_to_tab",
-            "description": "Switch to a specific Brave Browser tab by index (1-based).",
+            "description": "Switch to a Brave tab by its number (1-based, from browser_list_tabs) or by a word "
+                           "from its title/address (match: 'whatsapp').",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "tab_index": {
                         "type": "integer",
                         "description": "1-based index of the tab to switch to.",
-                    }
+                    },
+                    "match": {"type": "string", "description": "A word from the tab's title or address."},
                 },
-                "required": ["tab_index"],
+                "required": [],
             },
         },
     },
@@ -1547,11 +2120,174 @@ TOOLS = [
                     "max_elements": {
                         "type": "integer",
                         "description": "Max elements to include (default 50).",
-                    }
+                    },
+                    "question": {
+                        "type": "string",
+                        "description": "What you're looking for ('problem 2', 'the Run button') — those elements "
+                                       "come first, from the whole page.",
+                    },
                 },
                 "required": [],
             },
         },
+    },
+
+    # ==================================================================
+    # Browser extras
+    # ==================================================================
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_get_page_html",
+            "description": "Get the raw HTML of the current browser page (truncated). Use only when page text is not enough.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Max characters to return (default 10000)."
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click_xpath",
+            "description": "Click an element in the browser by XPath (e.g. \"//button[text()='Next']\"). Use when CSS selectors and visible text fail.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "xpath": {
+                        "type": "string",
+                        "description": "XPath of the element to click."
+                    }
+                },
+                "required": [
+                    "xpath"
+                ]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_check_checkbox",
+            "description": "Check or uncheck a checkbox in the browser by CSS selector.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "selector": {
+                        "type": "string",
+                        "description": "CSS selector of the checkbox."
+                    },
+                    "check": {
+                        "type": "boolean",
+                        "description": "true to check (default), false to uncheck."
+                    }
+                },
+                "required": [
+                    "selector"
+                ]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_submit_form",
+            "description": "Submit a form on the current browser page (clicks its submit button).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "selector": {
+                        "type": "string",
+                        "description": "CSS selector of the form (default 'form', the first form)."
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_wait_for_page_load",
+            "description": "Wait until the current browser page has finished loading.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "timeout": {
+                        "type": "number",
+                        "description": "Max seconds to wait (default 10)."
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_element_exists",
+            "description": "Check whether an element exists on the current browser page. Returns 'exists' or 'not_found'.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "selector": {
+                        "type": "string",
+                        "description": "CSS selector to check."
+                    }
+                },
+                "required": [
+                    "selector"
+                ]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_scroll_to_element",
+            "description": "Scroll the browser page until the element matching a CSS selector is in view.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "selector": {
+                        "type": "string",
+                        "description": "CSS selector of the element."
+                    }
+                },
+                "required": [
+                    "selector"
+                ]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_ecommerce_search",
+            "description": "Search a shopping site for a product and list the results with prices. Use for 'find a usb cable on amazon', 'search ebay for headphones'.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "product": {
+                        "type": "string",
+                        "description": "Product to search for."
+                    },
+                    "site": {
+                        "type": "string",
+                        "description": "Shopping site domain (default 'amazon.com'), e.g. 'ebay.com', 'flipkart.com'."
+                    }
+                },
+                "required": [
+                    "product"
+                ]
+            }
+        }
     },
 
     # ==================================================================
@@ -1650,72 +2386,6 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "web_search",
-            "description": (
-                "Perform a Google search IN Brave Browser and extract results. "
-                "Returns titles, URLs, and snippets of top results. "
-                "Use for searching from within the browser."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "Search query.",
-                    }
-                },
-                "required": ["query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "web_read_article",
-            "description": (
-                "Read the main text of a web page in Brave. "
-                "If URL given, navigates first. Otherwise reads current page."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "url": {
-                        "type": "string",
-                        "description": "Optional URL to navigate to first. If empty, reads current page.",
-                    }
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "web_research",
-            "description": (
-                "Research a topic using multiple sources in Brave. Searches, reads "
-                "top results, synthesizes findings. Use when user asks to research "
-                "or learn about a topic."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "topic": {
-                        "type": "string",
-                        "description": "Topic to research.",
-                    },
-                    "num_sources": {
-                        "type": "integer",
-                        "description": "Number of sources to read (default 3, max 5).",
-                    },
-                },
-                "required": ["topic"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "web_execute_goal",
             "description": (
                 "Execute a high-level web browsing goal autonomously. "
@@ -1780,4 +2450,296 @@ TOOLS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    # ------------------------------------------------------------------
+    # Learning from the web + terminal (actuators/howto_agent.py, shell.py)
+    # ------------------------------------------------------------------
+    {
+        "type": "function",
+        "function": {
+            "name": "learn_how_to",
+            "description": (
+                "Find out how to do something on this computer when you don't know how: checks how-tos "
+                "that worked before, else searches Google (incl. its AI Overview) and reads the top pages, "
+                "and returns concrete steps for this machine. Call it FIRST whenever you're unsure how to "
+                "do a task or a step — then follow the steps it returns."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "What to do, e.g. 'turn on night light'."},
+                    "context": {"type": "string", "description": "Optional: what was already tried or the app involved."},
+                },
+                "required": ["task"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": (
+                "Run a terminal (bash) command on this computer. The user is always asked out loud first. "
+                "Use for settings commands (e.g. gsettings), package queries and other shell steps."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "The exact bash command."},
+                    "reason": {"type": "string", "description": "Short purpose, spoken to the user (e.g. 'turn on night light')."},
+                },
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command_confirmed",
+            "description": "INTERNAL — runs a command the user already approved. Never call this directly; use run_command.",
+            "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "classify_command",
+            "description": "INTERNAL — the planner asks whether a command only reads (read_only), changes things, or is refused.",
+            "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_learned_howto",
+            "description": "INTERNAL — the daemon remembers a how-to after all its steps worked. Never call this directly.",
+            "parameters": {"type": "object", "properties": {"howto_id": {"type": "string"}}, "required": ["howto_id"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_howto",
+            "description": "Forget a how-to DEMASCAS learned earlier (when it stopped working or the user asks).",
+            "parameters": {
+                "type": "object",
+                "properties": {"task": {"type": "string", "description": "The task the how-to was for."}},
+                "required": ["task"],
+            },
+        },
+    },
+    # ------------------------------------------------------------------
+    # Assignment mode (actuators/assignment_agent.py)
+    # ------------------------------------------------------------------
+    {
+        "type": "function",
+        "function": {
+            "name": "do_assignment",
+            "description": (
+                "Do the assignment open in the user's current browser tab: reads the whole page, "
+                "solves it (coding problems, written answers, MCQs) and fills in the answers / writes "
+                "the code into the page's editor. Runs in the BACKGROUND and replies immediately; "
+                "progress is spoken later. Never submits without asking the user. "
+                "Use when the user says 'do this assignment', 'solve this problem', 'answer this quiz'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "instructions": {
+                        "type": "string",
+                        "description": "The user's request in their own words, including any language or "
+                                       "scope they mentioned (e.g. 'solve it in C++', 'only question 2').",
+                    },
+                },
+                "required": ["instructions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "assignment_status",
+            "description": "Report how the background assignment job is going.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_assignment",
+            "description": "Stop the background assignment job.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "assignment_submit",
+            "description": (
+                "Click Submit on the assignment page. ONLY call this after the user explicitly said "
+                "yes to submitting."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    # ------------------------------------------------------------------
+    # Screen tasks (actuators/screen_task.py)
+    # ------------------------------------------------------------------
+    {
+        "type": "function",
+        "function": {
+            "name": "do_screen_task",
+            "description": (
+                "Read what's on the user's screen — the WHOLE content (scrolled through), in any app: the browser "
+                "tab, a text editor, a terminal, a document — work out what it asks and what the user wants, then "
+                "DO it and check it: code into an editor or at the cursor, a written reply, answers, an "
+                "explanation, or steps to carry out. Runs in the BACKGROUND; progress is spoken later. Use for "
+                "'read the screen and …', 'look at this problem and write the code where my cursor is', "
+                "'explain the error in my terminal', 'reply to this email on my screen'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "instructions": {"type": "string", "description": "The user's request in their own words."},
+                    "context": {"type": "string",
+                                "description": "Earlier turns as JSON [[user, reply], …] (optional)."},
+                },
+                "required": ["instructions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "task_followup",
+            "description": "A change or next step for the screen task in progress ('use Python instead', "
+                           "'make it shorter', 'now put it in the editor').",
+            "parameters": {"type": "object", "properties": {
+                "text": {"type": "string", "description": "What the user said."},
+                "context": {"type": "string", "description": "Earlier turns as JSON (optional)."}},
+                "required": ["text"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "screen_task_status",
+            "description": "Say what the current screen task is doing (or how it ended) and its goal.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_screen_task",
+            "description": "Stop the screen task in progress.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    # ------------------------------------------------------------------
+    # Finding things and strategies (core/locate.py, core/strategies.py)
+    # ------------------------------------------------------------------
+    {
+        "type": "function",
+        "function": {
+            "name": "open_chat",
+            "description": ("Open the chat with a person or group in a messaging web app (WhatsApp by default; also "
+                            "Telegram, Messenger, Instagram…): opens the app where it lives, searches the name "
+                            "(tolerates misheard spellings), opens the closest match and checks it opened. Use for "
+                            "'open Rohan's chat', 'open my chat with Riya on WhatsApp', 'open that chat'."),
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "The person or group; empty for 'that chat'."},
+                "app": {"type": "string", "description": "The messaging app (default whatsapp)."},
+                "context": {"type": "string", "description": "Earlier turns as JSON (optional)."}},
+                "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "advise",
+            "description": ("Thorough, concrete guidance like a mentor: how to start learning something, a roadmap, "
+                            "what to study next, career or study advice — also for a friend the user mentions. Runs in "
+                            "the background (thinks properly, then speaks a summary and saves the full guide)."),
+            "parameters": {"type": "object", "properties": {
+                "question": {"type": "string", "description": "What guidance is wanted, in the user's words."},
+                "context": {"type": "string", "description": "Earlier turns as JSON [[user, reply], …] (optional)."}},
+                "required": ["question"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ensure_open",
+            "description": ("Open an app or site WHERE IT LIVES and wait until it's ready: an open window or Brave tab "
+                            "is brought up, else the installed app is started, else its website opens in a new tab. "
+                            "Says when it needs a login. Use before reading or doing something in WhatsApp, Gmail, "
+                            "Telegram, Spotify, Notion…"),
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "The app or site, e.g. 'WhatsApp'."}}, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "locate",
+            "description": "Say where an app or site is on this computer (open window, tab, installed, or website) "
+                           "without opening it.",
+            "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "answer_from_screen",
+            "description": ("Read ALL of an app/site/window (opening it first when `name` is given; long lists are "
+                            "scrolled, unread badges counted in code) and answer a question from what's there — e.g. "
+                            "'which chats have unread messages' in WhatsApp."),
+            "parameters": {"type": "object", "properties": {
+                "question": {"type": "string"}, "name": {"type": "string", "description": "App or site (optional)."}},
+                "required": ["question"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_strategies",
+            "description": "List the approaches DEMASCAS learned from tasks that worked, and how often they worked.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "forget_strategy",
+            "description": "Forget a learned strategy (the one closest to what the user names).",
+            "parameters": {"type": "object", "properties": {"about": {"type": "string"}}, "required": ["about"]},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "continue_screen_task",
+            "description": "Run the last screen task again from its goal (after a restart or a failure).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
 ]
+
+
+# ── Linux wording ─────────────────────────────────────────────────────
+# The descriptions above are written for macOS.  On Linux the same tools
+# work (system_control_linux translates ⌘ shortcuts to GNOME ones), so only
+# the app names the model is shown need adjusting.
+if __import__("sys").platform.startswith("linux"):
+    import json as _json
+
+    _LINUX_WORDING = [
+        ("a macOS browser", "a web browser"), ("a macOS application", "an application"),
+        ("macOS application", "application"),
+        ("macOS ", ""), ("Safari", "Firefox"), ("Finder", "Files"),
+        ("Brave Browser", "the browser"), ("Brave page", "browser page"), ("in Brave", "in the browser"),
+    ]
+    _text = _json.dumps(TOOLS, ensure_ascii=False)
+    for _mac, _linux in _LINUX_WORDING:
+        _text = _text.replace(_mac, _linux)
+    TOOLS = _json.loads(_text)

@@ -1,0 +1,93 @@
+{
+  "name": "document",
+  "title": "writer and document designer",
+  "kind": "files",
+  "tier": "big",
+  "think": false,
+  "description": "You write well-researched, well-structured reports, essays, letters and guides, and lay them out beautifully.",
+  "triggers": [
+    "write a report",
+    "write an essay",
+    "essay on",
+    "essay about",
+    "report on",
+    "report about",
+    "write a letter",
+    "cover letter",
+    "write a document",
+    "whitepaper",
+    "white paper",
+    "research paper",
+    "write an article",
+    "proposal",
+    "write a guide",
+    "documentation for"
+  ],
+  "inputs": {
+    "words": {
+      "default": 1000,
+      "about": "approximate length in words"
+    },
+    "type": {
+      "default": "report",
+      "about": "report, essay, letter, guide, proposal\u2026"
+    },
+    "audience": {
+      "default": "general",
+      "about": "who will read it"
+    },
+    "tone": {
+      "default": "clear and professional",
+      "about": "tone of voice"
+    }
+  },
+  "files": [
+    "document.html"
+  ],
+  "build": [
+    "true"
+  ],
+  "produces": [
+    "document.html"
+  ],
+  "verify": [
+    {
+      "check": "html_document",
+      "file": "document.html"
+    },
+    {
+      "check": "document",
+      "min_headings": 2
+    },
+    {
+      "check": "vision_review",
+      "max_images": 3,
+      "ask": "These are rendered pages of a document. Review the layout and typography."
+    }
+  ],
+  "max_rounds": 3,
+  "max_tokens": 16000,
+  "requires": {
+    "pip": [
+      "pymupdf"
+    ],
+    "py": [
+      "pymupdf"
+    ],
+    "bin": [
+      "soffice"
+    ],
+    "disk_mb": 120
+  },
+  "deliver": {
+    "folder": "Documents",
+    "noun": "document",
+    "open": "*.pdf",
+    "files": [
+      "*.pdf",
+      "*.docx",
+      "document.html"
+    ]
+  },
+  "research": true
+}

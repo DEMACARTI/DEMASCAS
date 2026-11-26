@@ -1,0 +1,95 @@
+{
+  "name": "code",
+  "title": "software engineer",
+  "kind": "files",
+  "tier": "big",
+  "role": "code",
+  "escalate_role": "reason",
+  "escalate_after": 2,
+  "think_plan": [
+    false,
+    false,
+    3000
+  ],
+  "repair": "edit",
+  "description": "You write correct, clean, well-tested code.",
+  "triggers": [
+    "write code",
+    "write a program",
+    "write a script",
+    "write a function",
+    "code for",
+    "program that",
+    "script that",
+    "function that",
+    "implement",
+    "algorithm",
+    "write python",
+    "write c++",
+    "write a class",
+    "refactor",
+    "debug this code"
+  ],
+  "inputs": {
+    "language": {
+      "default": "python",
+      "about": "programming language"
+    },
+    "name": {
+      "default": "solution",
+      "about": "a short file/module name"
+    }
+  },
+  "files": [
+    "run_tests.sh",
+    "README.md"
+  ],
+  "build": [
+    "true"
+  ],
+  "produces": [],
+  "verify": [
+    {
+      "check": "command",
+      "name": "tests",
+      "run": [
+        "bash",
+        "run_tests.sh"
+      ],
+      "pass_if": "ALL TESTS PASSED",
+      "explain": "the tests didn't all pass",
+      "timeout": 120
+    },
+    {
+      "check": "text_output",
+      "file": "README.md",
+      "min_words": 30
+    }
+  ],
+  "max_rounds": 4,
+  "deliver": {
+    "folder": "Code",
+    "noun": "code",
+    "open": "*.md",
+    "files": [
+      "*.py",
+      "*.cpp",
+      "*.cc",
+      "*.c",
+      "*.h",
+      "*.hpp",
+      "*.js",
+      "*.ts",
+      "*.rs",
+      "*.go",
+      "*.java",
+      "*.sh",
+      "*.md",
+      "*.txt",
+      "*.json",
+      "*.toml",
+      "Makefile",
+      "CMakeLists.txt"
+    ]
+  }
+}

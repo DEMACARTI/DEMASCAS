@@ -28,7 +28,7 @@ import json
 import os
 from typing import Any
 
-_CONFIG_DIR = os.path.expanduser("~/.demascas")
+_CONFIG_DIR = os.environ.get("DEMASCAS_HOME") or os.path.expanduser("~/.demascas")   # test homes stay apart
 _CONFIG_FILE = os.path.join(_CONFIG_DIR, "mcp_servers.json")
 
 # Hard ceiling — never change this without checking total system RAM.

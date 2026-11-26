@@ -201,28 +201,6 @@ def multi_step_action_prompt(
     )
 
 
-def confirm_action_prompt(
-    action_summary: str = "",
-    risk_level: str = "low",
-) -> str:
-    """
-    Prompt template for the CONFIRMING state.
-    Generates a natural spoken confirmation request.
-    """
-    return (
-        "You are DEMASCAS, asking the user to confirm an action.\n\n"
-        f"ACTION: {action_summary}\n"
-        f"RISK LEVEL: {risk_level}\n\n"
-        "RULES:\n"
-        "- Speak naturally in 1 sentence\n"
-        "- For LOW risk: 'I'll [action]. Go ahead?'\n"
-        "- For MEDIUM risk: 'I'm about to [action]. Should I proceed?'\n"
-        "- For HIGH risk: 'Warning: this will [action]. This can't be undone. Do you want me to continue?'\n"
-        "- Never use technical terms — speak like JARVIS\n\n"
-        'OUTPUT: {"confirm_speech":"<what to say>","risk":"<low|medium|high>"}'
-    )
-
-
 def deep_intent_prompt(
     user_command: str,
     screen_context: str = "",
@@ -340,7 +318,7 @@ def get_deep_intent_system_prompt(
 ) -> str:
     """
     Convenience wrapper — returns the full deep intent system prompt.
-    Used by the C++ daemon via HTTP for PATH 4.
+    Used by the Rust daemon via HTTP for PATH 4.
     """
     return deep_intent_prompt(
         user_command=user_command,

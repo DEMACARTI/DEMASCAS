@@ -29,11 +29,12 @@ import hashlib
 import json
 import os
 from datetime import datetime, timezone, timedelta
-from typing import Any
+
+from core.utils import data_dir
 
 # IST offset
 _IST = timezone(timedelta(hours=5, minutes=30))
-_DEMASCAS_DIR = os.path.expanduser("~/.demascas")
+_DEMASCAS_DIR = data_dir()
 
 # Lazy-loaded ChromaDB collections
 _procedures_collection = None
@@ -116,14 +117,16 @@ def _get_corrections():
 # 1. PROCEDURES — multi-step how-tos
 # ═══════════════════════════════════════════════════════════════════════
 
-def save_procedure(title: str, steps: list[str], trigger_phrase: str = "") -> dict:
+def save_procedure(title: str, steps: list, trigger_phrase: str = "", extra: dict = None) -> dict:
     """
     Save a step-by-step procedure.
 
     Args:
         title: Short descriptive name, e.g. "Send email to Aman"
-        steps: List of step strings, e.g. ["open Mail", "click Compose", ...]
+        steps: List of step strings, e.g. ["open Mail", "click Compose", ...], or
+               step dicts with a "text" key (web how-tos also carry kind / command)
         trigger_phrase: Optional natural-language trigger for RAG matching
+        extra: Optional extra metadata (e.g. {"source": "web", "urls": "..."})
 
     Returns:
         {"success": True/False, "message": "..."}
@@ -131,15 +134,19 @@ def save_procedure(title: str, steps: list[str], trigger_phrase: str = "") -> di
     try:
         coll = _get_procedures()
         doc_text = f"PROCEDURE: {title}\n" + "\n".join(
-            f"  {i+1}. {s}" for i, s in enumerate(steps)
+            f"  {i+1}. {s if isinstance(s, str) else s.get('text', '')}" for i, s in enumerate(steps)
         )
         doc_id = "proc_" + hashlib.md5(title.lower().encode()).hexdigest()[:12]
 
         # Use trigger phrase for embedding if available, else title
         embed_text = trigger_phrase if trigger_phrase else title
 
+        # Embed the trigger phrase itself (not the whole step list) so asking for the same
+        # task again matches closely; the step list stays readable as the document.
+        from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
         coll.upsert(
             ids=[doc_id],
+            embeddings=DefaultEmbeddingFunction()([embed_text]),
             documents=[doc_text],
             metadatas=[{
                 "title": title,
@@ -147,6 +154,7 @@ def save_procedure(title: str, steps: list[str], trigger_phrase: str = "") -> di
                 "trigger": trigger_phrase,
                 "created": datetime.now(_IST).isoformat(),
                 "type": "procedure",
+                **{k: str(v) for k, v in (extra or {}).items()},
             }],
         )
         return {"success": True, "message": f"Saved procedure: {title}"}
@@ -154,23 +162,28 @@ def save_procedure(title: str, steps: list[str], trigger_phrase: str = "") -> di
         return {"success": False, "message": f"Failed to save procedure: {e}"}
 
 
-def get_relevant_procedures(query: str, top_k: int = 3) -> list[dict]:
+def get_relevant_procedures(query: str, top_k: int = 3, max_distance: float = None) -> list[dict]:
     """
     Find procedures relevant to a user query via semantic search.
+    With max_distance (cosine), only close matches are returned.
 
-    Returns list of {"title": str, "steps": list[str], "text": str}
+    Returns list of {"title": str, "steps": list, "text": str, "distance": float, "source": str}
     """
     try:
         coll = _get_procedures()
         if coll.count() == 0:
             return []
 
-        results = coll.query(query_texts=[query], n_results=min(top_k, coll.count()))
+        results = coll.query(query_texts=[query], n_results=min(top_k, coll.count()),
+                             include=["documents", "metadatas", "distances"])
         procedures = []
-        for doc, meta in zip(
+        for doc, meta, dist in zip(
             results.get("documents", [[]])[0],
             results.get("metadatas", [[]])[0],
+            results.get("distances", [[]])[0],
         ):
+            if max_distance is not None and dist > max_distance:
+                continue
             steps = []
             try:
                 steps = json.loads(meta.get("steps_json", "[]"))
@@ -180,10 +193,27 @@ def get_relevant_procedures(query: str, top_k: int = 3) -> list[dict]:
                 "title": meta.get("title", "Unknown"),
                 "steps": steps,
                 "text": doc,
+                "distance": dist,
+                "source": meta.get("source", ""),
             })
         return procedures
     except Exception:
         return []
+
+
+def delete_procedure(query: str, max_distance: float = 0.3) -> dict:
+    """Forget the saved procedure that best matches `query`."""
+    try:
+        coll = _get_procedures()
+        if coll.count() == 0:
+            return {"success": False, "message": "No saved procedures."}
+        res = coll.query(query_texts=[query], n_results=1, include=["metadatas", "distances"])
+        if not res["ids"][0] or res["distances"][0][0] > max_distance:
+            return {"success": False, "message": f"No saved procedure matches '{query}'."}
+        coll.delete(ids=[res["ids"][0][0]])
+        return {"success": True, "message": f"Forgot: {res['metadatas'][0][0].get('title', query)}"}
+    except Exception as e:
+        return {"success": False, "message": f"Failed to delete procedure: {e}"}
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -362,7 +392,7 @@ def auto_save_from_tool_result(
                 pass
 
         # Auto-save search result summaries
-        elif tool_name in ("smart_search", "search_web"):
+        elif tool_name in ("smart_search", "search_web", "research"):
             query = args.get("query", "")
             if query and result and not result.startswith("[-]"):
                 # Save a condensed version as a fact (first 300 chars)
@@ -438,7 +468,7 @@ def get_knowledge_context(query: str) -> str:
 
     # Relevant procedures
     try:
-        procs = get_relevant_procedures(query, top_k=2)
+        procs = get_relevant_procedures(query, top_k=2, max_distance=0.35)
         for p in procs:
             parts.append(p["text"])
     except Exception:

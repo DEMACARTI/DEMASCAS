@@ -11,9 +11,9 @@ These tools make DEMASCAS feel like JARVIS by enabling:
   - Web research with structured reports
 
 All tools use EXISTING infrastructure:
-  - VLM server for screen reading (Ollama or MLX)
-  - LLM text model for drafting (Ollama or MLX)
-  - AppleScript for UI automation
+  - the vision model for screen reading (Ollama)
+  - the text model for drafting (Ollama)
+  - the GNOME desktop bridge (AT-SPI) and Brave over CDP for UI automation
   - No new models, no extra RAM
 
 RAM BUDGET: 0 MB extra.
@@ -22,30 +22,10 @@ RAM BUDGET: 0 MB extra.
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import time
-import sys
-from typing import Optional
 
-# Platform-specific vision imports
-if sys.platform.startswith('linux'):
-    from actuators.system_control_linux import get_active_window_tree
+from sensors.vision import take_screenshot_base64, vision_query
 
-    # Linux stubs for VLM functions (not yet implemented on Linux)
-    def take_screenshot_base64() -> str:
-        return ""  # Not implemented on Linux yet
-
-    def vision_query(image_base64: str, prompt: str) -> str:
-        return "Error: VLM not available on Linux"
-else:
-    from sensors.vision import (
-        take_screenshot_base64,
-        vision_query,
-        get_active_window_tree,
-    )
-
-from actuators.network import search_web, read_webpage
+from core import llm
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -123,7 +103,6 @@ def compose_email(
     Returns:
         JSON string with: {subject, body, to, tone, confirm}
     """
-    import requests
 
     print(f"[📧 COMM] Composing email to '{recipient}' about '{key_points[:50]}'...")
 
@@ -147,24 +126,8 @@ def compose_email(
     user_msg += f". Tone: {tone}."
 
     try:
-        llm_endpoint = os.environ.get("DEMASCAS_LLM_ENDPOINT", "http://127.0.0.1:11434")
-        llm_model = os.environ.get("DEMASCAS_LLM_MODEL", "gemma4:31b-cloud")
-        resp = requests.post(
-            f"{llm_endpoint}/v1/chat/completions",
-            json={
-                "model": llm_model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                "max_tokens": 300,
-                "temperature": 0.3,
-                "stream": False,
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        content = llm.chat(llm.TEXT_MODEL, system_prompt, user_msg,
+                       max_tokens=300, temperature=0.3, timeout=15)
 
         # Try to extract JSON
         first_brace = content.find("{")
@@ -214,7 +177,6 @@ def smart_reply(
     Returns:
         JSON string with: {reply, original_subject, tone, confirm}
     """
-    import requests
 
     print("[📧 COMM] Smart reply — reading screen and drafting...")
 
@@ -241,24 +203,8 @@ def smart_reply(
         user_msg += f" Use a {tone} tone."
 
     try:
-        llm_endpoint = os.environ.get("DEMASCAS_LLM_ENDPOINT", "http://127.0.0.1:11434")
-        llm_model = os.environ.get("DEMASCAS_LLM_MODEL", "gemma4:31b-cloud")
-        resp = requests.post(
-            f"{llm_endpoint}/v1/chat/completions",
-            json={
-                "model": llm_model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                "max_tokens": 300,
-                "temperature": 0.3,
-                "stream": False,
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        content = llm.chat(llm.TEXT_MODEL, system_prompt, user_msg,
+                       max_tokens=300, temperature=0.3, timeout=15)
 
         # Parse reply JSON
         first_brace = content.find("{")
@@ -294,7 +240,7 @@ def confirm_and_execute(
 ) -> str:
     """
     Stores a pending action for user confirmation.
-    The C++ daemon will enter CONFIRMING state, speak the description,
+    The Rust daemon will enter CONFIRMING state, speak the description,
     and wait for yes/no.
 
     This tool does NOT execute anything — it returns the confirmation
@@ -390,109 +336,3 @@ def extract_contact() -> str:
 # 6. WEB RESEARCH AND REPORT — structured research with synthesis
 # ═══════════════════════════════════════════════════════════════════════
 
-def web_research_and_report(
-    topic: str,
-    depth: str = "brief",
-) -> str:
-    """
-    Performs structured web research and returns a synthesized report.
-
-    Phase 1: Search the web for the topic
-    Phase 2: Read top 2-3 results
-    Phase 3: Synthesize into a spoken summary
-
-    Args:
-        topic: What to research (e.g. "latest MacBook Pro features")
-        depth: "brief" (3 sentences) or "detailed" (5-8 sentences)
-
-    Returns:
-        Synthesized research report as spoken text.
-    """
-    import requests
-
-    print(f"[🔍 RESEARCH] Researching: '{topic}' (depth={depth})")
-
-    # Phase 1: Search
-    try:
-        search_results = search_web(topic, max_results=5)
-    except Exception as e:
-        return f"[-] Search failed: {e}"
-
-    if not search_results or search_results.startswith("[-]"):
-        return f"[-] No search results found for '{topic}'"
-
-    # Phase 2: Read top results (max 2 to keep it fast)
-    sources = []
-    urls_extracted = []
-
-    # Parse search results for URLs
-    for line in search_results.split("\n"):
-        line_stripped = line.strip()
-        if line_stripped.startswith("http://") or line_stripped.startswith("https://"):
-            urls_extracted.append(line_stripped)
-        elif "http" in line_stripped:
-            # Try to extract URL from line
-            for word in line_stripped.split():
-                if word.startswith("http"):
-                    urls_extracted.append(word.rstrip(".,;)"))
-                    break
-
-    for url in urls_extracted[:2]:  # read max 2 pages
-        try:
-            page_content = read_webpage(url)
-            if page_content and not page_content.startswith("[-]"):
-                # Truncate to 1000 chars per source
-                sources.append({
-                    "url": url,
-                    "content": page_content[:1000],
-                })
-        except Exception:
-            continue
-
-    # Phase 3: Synthesize using text model
-    from core.prompt_templates import research_report_prompt
-
-    system_prompt = research_report_prompt(topic=topic)
-
-    source_text = ""
-    if sources:
-        for i, src in enumerate(sources):
-            source_text += f"\n[SOURCE {i+1}: {src['url']}]\n{src['content']}\n"
-    else:
-        source_text = f"\n[SEARCH RESULTS]\n{search_results}"
-
-    max_sentences = "3-4" if depth == "brief" else "6-8"
-    user_msg = (
-        f"Research topic: {topic}\n"
-        f"Depth: {depth} ({max_sentences} sentences)\n"
-        f"{source_text}\n\n"
-        "Synthesize a spoken summary. Lead with the most important finding."
-    )
-
-    try:
-        llm_endpoint = os.environ.get("DEMASCAS_LLM_ENDPOINT", "http://127.0.0.1:11434")
-        llm_model = os.environ.get("DEMASCAS_LLM_MODEL", "gemma4:31b-cloud")
-        resp = requests.post(
-            f"{llm_endpoint}/v1/chat/completions",
-            json={
-                "model": llm_model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                "max_tokens": 250 if depth == "brief" else 400,
-                "temperature": 0.3,
-                "stream": False,
-            },
-            timeout=20,
-        )
-        resp.raise_for_status()
-        report = resp.json()["choices"][0]["message"]["content"]
-
-        # Clean up — remove any markdown or artifacts
-        report = report.replace("**", "").replace("##", "").replace("- ", "")
-        return report.strip()
-
-    except Exception as e:
-        # Fallback: return raw search results
-        return f"Here's what I found: {search_results[:500]}"

@@ -1,7 +1,7 @@
 # DEMASCAS — Python Dependencies (Tool Server only)
 # Install with: pip install -r requirements.txt
 #
-# The C++ daemon handles audio capture (PortAudio), STT (whisper.cpp),
+# The Rust daemon handles audio capture (PortAudio), STT (whisper.cpp),
 # streaming LLM (libcurl), and TTS (macOS say) natively.
 # Python only runs the tool server that the daemon calls over HTTP.
 
@@ -12,7 +12,6 @@ ollama
 PyPDF2
 
 # File-system watcher (optional)
-watchdog
 
 # HTTP client (tool server internals)
 requests
@@ -23,6 +22,7 @@ python-dotenv
 # Web browsing (Capability 2)
 ddgs
 beautifulsoup4
+trafilatura          # main-content extraction for web pages (actuators/web_scraper.py)
 
 # Cross-platform browser automation (Linux + macOS)
 playwright
@@ -30,7 +30,7 @@ playwright
 # Persistent memory — ChromaDB RAG (Capability 3)
 chromadb
 
-# Tool micro-service for C++ daemon (Polyglot Architecture)
+# Tool micro-service for Rust daemon (Polyglot Architecture)
 flask
 
 # Audio buffer manipulation (used by sensors/vision numpy operations)

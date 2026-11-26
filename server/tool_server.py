@@ -3,7 +3,7 @@
 DEMASCAS — server/tool_server.py
 Unified Tool Gateway — serves both native + MCP tools over HTTP.
 
-The C++ daemon hits this single endpoint; routing to native in-process
+The Rust daemon hits this single endpoint; routing to native in-process
 Python functions or to MCP subprocess servers is invisible to the caller.
 
 Endpoints:
@@ -19,6 +19,10 @@ Start:
 import atexit
 import sys
 import os
+import re
+import json
+import threading
+import time
 
 # Ensure the DEMASCAS package root is on the path so we can import
 # actuators/, sensors/, core/, and mcp/ directly.
@@ -31,74 +35,81 @@ from flask import Flask, request, jsonify
 # ── Import all native tool functions ─────────────────────────────────
 
 from actuators.file_system import (
-    summarize_latest_pdf, list_files_in_folder, create_file, delete_file,
-    find_file, open_file,
+    summarize_latest_pdf, list_files_in_folder, create_file, create_folder,
+    delete_file,
+    find_file, open_file, read_document,
 )
 from actuators.network import search_web, read_webpage
+from actuators.assignment_agent import (
+    do_assignment, assignment_status, cancel_assignment, assignment_submit,
+)
+from actuators.screen_task import (
+    do_screen_task, task_followup, screen_task_status, cancel_screen_task, continue_screen_task, screen_task_steps,
+    answer_from_screen,
+)
+from core.locate import ensure_open_tool, locate_tool
+from core.advisor import advise
+from actuators.messaging import open_chat
+from core.doctor.updates import updates_check, updates_install
+from core.calculate import calculate
+from core.skills import find_skill, install_found_skill, forget_skill
+from mcp.catalog import list_addons, add_addon, add_addon_confirmed, remove_addon
+from core.understand import understand_tool, routing_feedback, last_understanding
+from core.strategies import save_strategy, strategy_result, list_strategies, forget_strategy
+from core.safety.guard import plan_risks
+from core import announcements
+from actuators.howto_agent import learn_how_to, save_learned_howto, forget_howto
+from actuators.shell import run_command, run_command_confirmed, classify_command
 
 # Platform-specific system control imports
-if sys.platform.startswith('linux'):
-    from actuators.system_control_linux import (
-        click_ui_element,
-        open_application,
-        open_url,
-        open_url_and_wait,
-        press_keyboard_shortcut,
-        type_text,
-        type_text_into_element,
-        quit_application,
-        activate_application,
-        list_running_applications,
-        scroll_direction,
-        drag_element,
-        wait_for_element,
-        wait_for_app_ready,
-        get_clipboard,
-        set_clipboard,
-        find_and_click,
-        right_click_element,
-        type_and_submit,
-        switch_tab,
-        scroll_to_element,
-    )
-else:
-    from actuators.system_control import (
-        click_ui_element,
-        open_application,
-        open_url,
-        open_url_and_wait,
-        press_keyboard_shortcut,
-        type_text,
-        type_text_into_element,
-        quit_application,
-        activate_application,
-        list_running_applications,
-        scroll_direction,
-        drag_element,
-        wait_for_element,
-        wait_for_app_ready,
-        get_clipboard,
-        set_clipboard,
-        find_and_click,
-        right_click_element,
-        type_and_submit,
-        switch_tab,
-        scroll_to_element,
-    )
-from core.memory import save_memory, retrieve_memories
+from actuators.system_control_linux import (
+    click_ui_element,
+    open_application,
+    open_url,
+    open_url_and_wait,
+    press_keyboard_shortcut,
+    type_text,
+    type_text_into_element,
+    quit_application,
+    activate_application,
+    list_running_applications,
+    list_installed_applications,
+    scroll_direction,
+    drag_element,
+    wait_for_element,
+    wait_for_app_ready,
+    get_clipboard,
+    set_clipboard,
+    find_and_click,
+    right_click_element,
+    type_and_submit,
+    switch_tab,
+    scroll_to_element,
+)
 
-# Platform-specific vision/screen imports
-if sys.platform.startswith('linux'):
-    # Linux uses AT-SPI2 for accessibility tree (via system_control_linux)
-    from actuators.system_control_linux import (
-        get_active_window_tree,
-        list_open_windows,
-    )
-    # vision_execute requires VLM + screenshot - not available on Linux yet
-    def vision_execute(goal: str) -> str:
-        return "Error: vision_execute not available on Linux. Use get_active_window_tree instead."
-else:
-    from sensors.vision import get_active_window_tree, list_open_windows, vision_execute
+from core.memory import save_memory, retrieve_memories
+from core.observer import (activity_summary, pause_learning, resume_learning,
+                           forget_activity, start_observer)
+from core import routines
+from core.doctor.job import (system_check, doctor_status, doctor_fix, doctor_report,
+                             doctor_cancel, doctor_snooze, start_watch as start_doctor_watch)
+from core.doctor.investigate import (troubleshoot, troubleshoot_status, troubleshoot_cancel, forget_fix,
+                                     note_tool_result, case_result as doctor_case_result)
+from core.doctor import selfcheck
+from core.doctor import sentinel as doctor_sentinel
+from core.doctor.devices import whats_connected, device_status, said_no as device_said_no
+from core.doctor.everyday import phone_import_photos, scan_usb_drive, nearby_computers, send_to_device
+from core.doctor import prepare as doctor_prepare
+from core.safety.tools import undo_change, keep_change, list_changes, undo_since, undo_plan, plan_changes
+from core.safety import guard as safety_guard
+from core.specialists import (ask_specialist, specialist_status, cancel_specialist, specialist_result,
+                              specialist_next_steps, list_skills, install_skill, remove_skill, skills_disk_usage,
+                              remove_big_model, model_slot_status)
+from core.routines import (list_routines, run_routine, routine_feedback,
+                           forget_routine, teach_routine)
+
+# Screen reading + vision (sensors.vision picks AT-SPI / bridge on Linux)
+from sensors.vision import get_active_window_tree, list_open_windows, vision_execute, describe_screen
 
 from core.toolbox import TOOLS as NATIVE_TOOL_SCHEMAS
 from server.tool_router import select_tools_for_query
@@ -108,54 +119,37 @@ from actuators.communication import (
     smart_reply,
     confirm_and_execute,
     extract_contact,
-    web_research_and_report,
 )
+from core.research import research
 from actuators.smart_search import smart_search, get_weather, get_news
 
 # Platform-specific browser imports
-if sys.platform.startswith('linux'):
-    from actuators.browser_linux import (
-        browser_execute_js,
-        browser_get_url, browser_get_title,
-        browser_navigate, browser_navigate_and_wait,
-        browser_new_tab, browser_close_tab,
-        browser_list_tabs, browser_switch_to_tab,
-        browser_back, browser_forward, browser_reload,
-        browser_get_page_text, browser_get_page_html,
-        browser_get_links, browser_get_inputs,
-        browser_click, browser_click_text, browser_click_xpath,
-        browser_type, browser_type_by_label, browser_press_key,
-        browser_scroll, browser_scroll_to_element as browser_scroll_to_el,
-        browser_fill_form, browser_select_option,
-        browser_check_checkbox, browser_submit_form,
-        browser_wait_for_element as browser_wait_el,
-        browser_wait_for_page_load, browser_element_exists,
-        browser_get_dom_summary,
-        gmail_compose_draft, gmail_read_email,
-    )
-else:
-    from actuators.browser import (
-        browser_execute_js,
-        browser_get_url, browser_get_title,
-        browser_navigate, browser_navigate_and_wait,
-        browser_new_tab, browser_close_tab,
-        browser_list_tabs, browser_switch_to_tab,
-        browser_back, browser_forward, browser_reload,
-        browser_get_page_text, browser_get_page_html,
-        browser_get_links, browser_get_inputs,
-        browser_click, browser_click_text, browser_click_xpath,
-        browser_type, browser_type_by_label, browser_press_key,
-        browser_scroll, browser_scroll_to_element as browser_scroll_to_el,
-        browser_fill_form, browser_select_option,
-        browser_check_checkbox, browser_submit_form,
-        browser_wait_for_element as browser_wait_el,
-        browser_wait_for_page_load, browser_element_exists,
-        browser_get_dom_summary,
-        gmail_compose_draft, gmail_read_email,
-    )
+# Brave's tabs over plain CDP HTTP — both platforms
+from actuators.browser_tabs import browser_tab_summary, browser_close_duplicate_tabs
+from actuators.media import media_control
+
+from actuators.browser_linux import (
+    browser_execute_js, browser_snapshot, browser_click_ref,
+    browser_get_url, browser_get_title,
+    browser_navigate, browser_navigate_and_wait,
+    browser_new_tab, browser_close_tab,
+    browser_list_tabs, browser_switch_to_tab,
+    browser_back, browser_forward, browser_reload,
+    browser_get_page_text, browser_get_page_html,
+    browser_get_links, browser_get_inputs,
+    browser_click, browser_click_text, browser_click_xpath,
+    browser_type, browser_type_by_label, browser_press_key,
+    browser_scroll, browser_scroll_to_element as browser_scroll_to_el,
+    browser_fill_form, browser_select_option,
+    browser_check_checkbox, browser_submit_form,
+    browser_wait_for_element as browser_wait_el,
+    browser_wait_for_page_load, browser_element_exists,
+    browser_get_dom_summary,
+    gmail_compose_draft, gmail_read_email,
+)
+
 from actuators.web_agent import (
     web_analyze_page, web_scan_for_obstacles, web_handle_obstacle,
-    web_search, web_read_article, web_research,
     web_execute_goal, web_smart_click,
     web_youtube_search, web_youtube_play_first,
     web_ecommerce_search,
@@ -228,14 +222,104 @@ TOOL_MAP = {
     "quit_application":          quit_application,
     "activate_application":      activate_application,
     "list_running_applications": list_running_applications,
+    "list_installed_applications": list_installed_applications,
+    "describe_screen":           describe_screen,
     "list_files_in_folder":      list_files_in_folder,
     "create_file":               create_file,
+    "create_folder":             create_folder,
     "delete_file":               delete_file,
     "find_file":                 find_file,
+    "do_assignment":             do_assignment,
+    "do_screen_task":            do_screen_task,
+    "task_followup":             task_followup,
+    "screen_task_status":        screen_task_status,
+    "cancel_screen_task":        cancel_screen_task,
+    "continue_screen_task":      continue_screen_task,
+    "screen_task_steps":         screen_task_steps,
+    "answer_from_screen":        answer_from_screen,
+    "advise":                    advise,
+    "open_chat":                 open_chat,
+    "updates_check":             updates_check,
+    "calculate":                 calculate,
+    "find_skill":                find_skill,
+    "install_found_skill":       install_found_skill,      # internal: after the user's yes
+    "forget_skill":              forget_skill,
+    "list_addons":               list_addons,
+    "add_addon":                 add_addon,
+    "add_addon_confirmed":       add_addon_confirmed,      # internal: after the user's yes
+    "remove_addon":              remove_addon,
+    "updates_install":           updates_install,
+    "understand":                understand_tool,
+    "routing_feedback":          routing_feedback,
+    "last_understanding":        last_understanding,
+    "ensure_open":               ensure_open_tool,
+    "locate":                    locate_tool,
+    "save_strategy":             save_strategy,
+    "strategy_result":           strategy_result,
+    "list_strategies":           list_strategies,
+    "forget_strategy":           forget_strategy,
+    "plan_risks":                plan_risks,
+    "assignment_status":         assignment_status,
+    "cancel_assignment":         cancel_assignment,
+    "assignment_submit":         assignment_submit,
+    "learn_how_to":              learn_how_to,
+    "save_learned_howto":        save_learned_howto,
+    "forget_howto":              forget_howto,
+    "run_command":               run_command,
+    "run_command_confirmed":     run_command_confirmed,
+    # an add-on (MCP) tool after the user's yes — defined below, with the MCP manager
+    "mcp_call_confirmed":        lambda name="", args=None: mcp_call_confirmed(name, args),
+    "classify_command":          classify_command,
     "open_file":                 open_file,
     "search_web":                search_web,
     "read_webpage":              read_webpage,
     "save_memory":               save_memory,
+    "activity_summary":          activity_summary,
+    "pause_learning":            pause_learning,
+    "resume_learning":           resume_learning,
+    "forget_activity":           forget_activity,
+    "list_routines":             list_routines,
+    "run_routine":               run_routine,
+    "routine_feedback":          routine_feedback,   # a declined suggestion (no schema)
+    "forget_routine":            forget_routine,
+    "teach_routine":             teach_routine,
+    "system_check":              system_check,
+    "doctor_status":             doctor_status,
+    "doctor_fix":                doctor_fix,
+    "doctor_report":             doctor_report,
+    "doctor_cancel":             doctor_cancel,
+    "doctor_snooze":             doctor_snooze,   # "no" to a fix offer (no schema)
+    "troubleshoot":              troubleshoot,
+    "troubleshoot_status":       troubleshoot_status,
+    "troubleshoot_cancel":       troubleshoot_cancel,
+    "forget_fix":                forget_fix,
+    "doctor_case_result":        doctor_case_result,  # a fix worked / didn't (daemon, no schema)
+    "whats_connected":           whats_connected,
+    "device_status":             device_status,
+    "watch_report":              lambda: doctor_sentinel.watch_report(),
+    "phone_import_photos":       phone_import_photos,
+    "scan_usb_drive":            scan_usb_drive,
+    "nearby_computers":          nearby_computers,
+    "send_to_device":            send_to_device,
+    "device_said_no":            device_said_no,      # "no" to a device offer (no schema)
+    "readiness_report":          lambda: doctor_prepare.readiness_report(),
+    "prepare_rescue_kit":        lambda: doctor_prepare.prepare_rescue_kit(),
+    "undo_change":               undo_change,
+    "keep_change":               keep_change,
+    "list_changes":              list_changes,
+    "undo_since":                undo_since,
+    "undo_plan":                 undo_plan,
+    "plan_changes":              plan_changes,        # planner: how many changes a plan left (no schema)
+    "ask_specialist":            ask_specialist,
+    "specialist_status":         specialist_status,
+    "cancel_specialist":         cancel_specialist,
+    "specialist_result":         specialist_result,
+    "specialist_next_steps":     specialist_next_steps,  # daemon: the last job's next steps as a plan (no schema)
+    "list_skills":               list_skills,
+    "install_skill":             install_skill,
+    "remove_skill":              remove_skill,
+    "skills_disk_usage":         skills_disk_usage,
+    "remove_big_model":          remove_big_model,
     "retrieve_memories":         retrieve_memories,
     "scroll_direction":          scroll_direction,
     "drag_element":              drag_element,
@@ -260,7 +344,7 @@ TOOL_MAP = {
     "smart_reply":               smart_reply,
     "confirm_and_execute":       confirm_and_execute,
     "extract_contact":           extract_contact,
-    "web_research_and_report":   web_research_and_report,
+    "research":                  research,
     # ── Smart search & realtime ──────────────────────────────────
     "smart_search":              smart_search,
     "get_weather":               get_weather,
@@ -274,6 +358,9 @@ TOOL_MAP = {
     "browser_new_tab":           browser_new_tab,
     "browser_close_tab":         browser_close_tab,
     "browser_list_tabs":         browser_list_tabs,
+    "browser_tab_summary":       browser_tab_summary,
+    "media_control":             media_control,
+    "browser_close_duplicate_tabs": browser_close_duplicate_tabs,
     "browser_switch_to_tab":     browser_switch_to_tab,
     "browser_back":              browser_back,
     "browser_forward":           browser_forward,
@@ -284,6 +371,9 @@ TOOL_MAP = {
     "browser_get_inputs":        browser_get_inputs,
     "browser_click":             browser_click,
     "browser_click_text":        browser_click_text,
+    "browser_snapshot":          browser_snapshot,
+    "browser_click_ref":         browser_click_ref,
+    "read_document":             read_document,
     "browser_click_xpath":       browser_click_xpath,
     "browser_type":              browser_type,
     "browser_type_by_label":     browser_type_by_label,
@@ -304,9 +394,6 @@ TOOL_MAP = {
     "web_analyze_page":          web_analyze_page,
     "web_scan_for_obstacles":    web_scan_for_obstacles,
     "web_handle_obstacle":       web_handle_obstacle,
-    "web_search":                web_search,
-    "web_read_article":          web_read_article,
-    "web_research":              web_research,
     "web_execute_goal":          web_execute_goal,
     "web_smart_click":           web_smart_click,
     "web_youtube_search":        web_youtube_search,
@@ -315,11 +402,12 @@ TOOL_MAP = {
 }
 
 _NATIVE_NAMES = frozenset(TOOL_MAP.keys())
+routines.use_tools(TOOL_MAP)  # routine steps call the same functions the LLM does
 
 # ── Active Context (cross-turn persistent state) ─────────────────────
 # Replaces the old SESSION_STATE with richer fields that track what the
 # user is doing across turns.  Consumed by /context endpoint and by the
-# C++ daemon's planner for continuation detection.
+# Rust daemon's planner for continuation detection.
 
 import datetime as _dt
 import pathlib as _pathlib
@@ -359,6 +447,29 @@ ACTIVE_CONTEXT = {
 }
 
 
+def _default_browser() -> str:
+    """Name of the browser open_url uses (the xdg default)."""
+    try:
+        import subprocess
+        desktop_id = subprocess.run(["xdg-settings", "get", "default-web-browser"],
+                                    capture_output=True, text=True, timeout=3).stdout.strip()
+        for d in ("~/.local/share/applications", "/usr/share/applications", "/usr/local/share/applications"):
+            path = os.path.join(os.path.expanduser(d), desktop_id)
+            if desktop_id and os.path.isfile(path):
+                for line in open(path, encoding="utf-8", errors="replace"):
+                    if line.startswith("Name="):
+                        return line.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return "Web browser"
+
+
+_DEFAULT_BROWSER = _default_browser()
+
+# Port (the daemon expects 5001; override e.g. to run a second instance for tests)
+_PORT = int(os.environ.get("DEMASCAS_TOOL_PORT", "5001"))
+
+
 def _update_context(tool_name: str, args: dict, result: str, success: bool):
     """Auto-update ACTIVE_CONTEXT after every tool call.
     Tracks app/folder/file/url, detects multi-match file results,
@@ -386,7 +497,7 @@ def _update_context(tool_name: str, args: dict, result: str, success: bool):
         if ACTIVE_CONTEXT["active_app"] == args.get("app_name"):
             ACTIVE_CONTEXT["active_app"] = None
     elif tool_name == "open_url" or tool_name == "open_url_and_wait":
-        ACTIVE_CONTEXT["active_app"] = "Safari"
+        ACTIVE_CONTEXT["active_app"] = args.get("browser") or _DEFAULT_BROWSER
         ACTIVE_CONTEXT["active_url"] = args.get("url", None)
 
     # ── Browser tool tracking ──
@@ -395,25 +506,11 @@ def _update_context(tool_name: str, args: dict, result: str, success: bool):
         ACTIVE_CONTEXT["active_url"] = args.get("url", ACTIVE_CONTEXT.get("active_url"))
     elif tool_name.startswith("browser_") or tool_name.startswith("gmail_"):
         ACTIVE_CONTEXT["active_app"] = "Brave Browser"
-    elif tool_name in ("web_search", "web_read_article", "web_analyze_page",
-                       "web_youtube_search", "web_ecommerce_search"):
+    elif tool_name in ("web_analyze_page", "web_youtube_search", "web_ecommerce_search"):
         ACTIVE_CONTEXT["active_app"] = "Brave Browser"
         url_arg = args.get("url", args.get("query", ""))
         if url_arg and url_arg.startswith("http"):
             ACTIVE_CONTEXT["active_url"] = url_arg
-
-    # ── Keyboard shortcuts → folder tracking ──
-    elif tool_name == "press_keyboard_shortcut":
-        keys = args.get("keys", "")
-        if keys == "command+option+l":
-            ACTIVE_CONTEXT["active_folder"] = ACTIVE_CONTEXT["downloads_dir"]
-            ACTIVE_CONTEXT["active_app"] = "Finder"
-        elif keys == "command+shift+o":
-            ACTIVE_CONTEXT["active_folder"] = ACTIVE_CONTEXT["documents_dir"]
-            ACTIVE_CONTEXT["active_app"] = "Finder"
-        elif keys == "command+shift+d":
-            ACTIVE_CONTEXT["active_folder"] = ACTIVE_CONTEXT["desktop_dir"]
-            ACTIVE_CONTEXT["active_app"] = "Finder"
 
     # ── find_file → detect multi-match for continuation ──
     elif tool_name == "find_file":
@@ -523,8 +620,10 @@ TOOL_ALIASES = {
     "reply_email": "smart_reply",
     "respond": "smart_reply",
     "confirm": "confirm_and_execute",
-    "research": "web_research_and_report",
-    "web_research": "web_research_and_report",
+    "web_research": "research",
+    "web_research_and_report": "research",
+    "web_search": "search_web",
+    "web_read_article": "read_webpage",
     "get_contact": "extract_contact",
     "search_file": "find_file",
     "search_files": "find_file",
@@ -549,9 +648,9 @@ TOOL_ALIASES = {
     "analyze_page": "web_analyze_page",
     "scan_obstacles": "web_scan_for_obstacles",
     "handle_obstacle": "web_handle_obstacle",
-    "search_google": "web_search",
-    "google": "web_search",
-    "read_article": "web_read_article",
+    "search_google": "search_web",
+    "google": "search_web",
+    "read_article": "read_webpage",
     "youtube_search": "web_youtube_search",
     "play_youtube": "web_youtube_play_first",
     "smart_click": "web_smart_click",
@@ -560,8 +659,16 @@ TOOL_ALIASES = {
 
 def _normalize_tool_call(name: str, args: dict) -> tuple[str, dict]:
     """Map alias tool names/arguments into canonical native tool calls."""
-    canonical = TOOL_ALIASES.get(name.strip().lower(), name)
+    name = re.sub(r"\(\s*\)$", "", name.strip())   # "list_open_windows()" — the model wrote a call
+    canonical = TOOL_ALIASES.get(name.lower(), name)
     normalized = dict(args or {})
+    if canonical == "browser_switch_to_tab":
+        for k in ("index", "tab", "tab_number", "number"):
+            if k in normalized and "tab_index" not in normalized:
+                normalized["tab_index"] = normalized.pop(k)
+        for k in ("title", "name", "url", "site"):
+            if k in normalized and "match" not in normalized:
+                normalized["match"] = normalized.pop(k)
 
     # Generic noisy fields sometimes emitted by the model
     normalized.pop("window_title", None)
@@ -574,8 +681,8 @@ def _normalize_tool_call(name: str, args: dict) -> tuple[str, dict]:
         normalized["app_name"] = normalized.pop("application")
     if "shortcut" in normalized and "keys" not in normalized:
         normalized["keys"] = normalized.pop("shortcut")
-    if "key" in normalized and "keys" not in normalized:
-        normalized["keys"] = normalized.pop("key")
+    if canonical == "press_keyboard_shortcut" and "key" in normalized and "keys" not in normalized:
+        normalized["keys"] = normalized.pop("key")  # browser_press_key really takes "key"
 
     if canonical in {"click_ui_element", "right_click_element", "scroll_to_element"}:
         if "element" in normalized and "element_name" not in normalized:
@@ -655,11 +762,18 @@ def _normalize_tool_call(name: str, args: dict) -> tuple[str, dict]:
         if "content" in normalized and "text" not in normalized:
             normalized["text"] = normalized.pop("content")
 
-    if canonical in ("web_search", "web_youtube_search"):
-        if "search" in normalized and "query" not in normalized:
-            normalized["query"] = normalized.pop("search")
-        if "term" in normalized and "query" not in normalized:
-            normalized["query"] = normalized.pop("term")
+    if canonical in ("search_web", "smart_search", "web_youtube_search"):
+        for alias in ("search", "term", "question", "topic", "q"):
+            if alias in normalized and "query" not in normalized:
+                normalized["query"] = normalized.pop(alias)
+        normalized.pop("ttl_hours", None)     # the old smart_search argument
+    if canonical == "research":
+        for alias in ("query", "topic", "q", "subject"):
+            if alias in normalized and "question" not in normalized:
+                normalized["question"] = normalized.pop(alias)
+        normalized.pop("num_sources", None)
+        if normalized.get("depth") == "brief":
+            normalized["depth"] = "quick"
 
     if canonical == "web_smart_click":
         for alias in ("element", "target", "text", "name", "element_name",
@@ -695,7 +809,7 @@ UI_MUTATING_TOOLS = frozenset({
     "browser_navigate", "browser_navigate_and_wait",
     "browser_new_tab", "browser_close_tab",
     "browser_back", "browser_forward", "browser_reload",
-    "browser_click", "browser_click_text", "browser_click_xpath",
+    "browser_click", "browser_click_text", "browser_click_xpath", "browser_click_ref",
     "browser_type", "browser_type_by_label", "browser_press_key",
     "browser_scroll", "browser_scroll_to_element",
     "browser_fill_form", "browser_select_option",
@@ -705,6 +819,14 @@ UI_MUTATING_TOOLS = frozenset({
     "web_youtube_search", "web_youtube_play_first",
     "web_ecommerce_search",
 })
+
+# ── The registry: every tool's function, schema, category and effect (core/registry.py) ──
+
+from core import registry as _registry  # noqa: E402
+TOOL_MAP["tool_effect"] = _registry.tool_effect   # the planner asks before running a plan's tool step (no schema)
+from server.tool_router import TOOL_CATEGORIES  # noqa: E402
+REGISTRY = _registry.install(_registry.Registry(TOOL_MAP, NATIVE_TOOL_SCHEMAS, TOOL_CATEGORIES, TOOL_ALIASES,
+                                                normalize=_normalize_tool_call, mutating=UI_MUTATING_TOOLS))
 
 # ── Flask app ────────────────────────────────────────────────────────
 
@@ -742,7 +864,7 @@ def _shutdown_mcp() -> None:
 def _all_tool_schemas() -> list[dict]:
     """
     Merge NATIVE_TOOL_SCHEMAS + MCP Ollama schemas.
-    Native wins on name collision (same rule as mcp/bridge.py).
+    Native wins on name collision.
     """
     if _mcp is None:
         return NATIVE_TOOL_SCHEMAS
@@ -757,6 +879,19 @@ def _all_tool_schemas() -> list[dict]:
 
 
 # ── Endpoints ────────────────────────────────────────────────────────
+
+# Testing safety switch: DEMASCAS_NO_UI=1 refuses everything that acts on the real desktop or
+# browser, so scripted text-mode tests can't click, type or open things on the user's screen.
+_NO_UI = os.environ.get("DEMASCAS_NO_UI") == "1"
+_UI_TOOLS = {
+    "click_ui_element", "type_text", "type_text_into_element", "type_and_submit", "press_keyboard_shortcut",
+    "open_application", "quit_application", "activate_application", "open_url", "open_url_and_wait",
+    "find_and_click", "right_click_element", "scroll_direction", "scroll_to_element", "drag_element",
+    "switch_tab", "vision_execute", "open_file", "set_clipboard", "do_assignment", "assignment_submit",
+    "media_control", "do_screen_task", "task_followup", "continue_screen_task", "ensure_open", "answer_from_screen",
+    "open_chat",
+}
+
 
 @app.route("/tool", methods=["POST"])
 def execute_tool():
@@ -773,35 +908,17 @@ def execute_tool():
     name = data["name"]
     args = data.get("arguments", {})
     name, args = _normalize_tool_call(name, args)
-
-    def _get_tool_args(func, raw_args: dict) -> dict:
-        """Safely extract and type-coerce arguments for a tool function."""
-        import inspect
-        sig = inspect.signature(func)
-        cleaned = {}
-        for param_name, param in sig.parameters.items():
-            if param_name in raw_args:
-                val = raw_args[param_name]
-                # Coerce string "true"/"false" to bool if param expects bool
-                if param.annotation is bool or (
-                    param.default is not inspect.Parameter.empty
-                    and isinstance(param.default, bool)):
-                    if isinstance(val, str):
-                        val = val.lower() in ("true", "1", "yes")
-                cleaned[param_name] = val
-            elif param.default is not inspect.Parameter.empty:
-                pass  # use default
-            else:
-                cleaned[param_name] = raw_args.get(param_name)
-        return cleaned
+    if _NO_UI and (name in _UI_TOOLS or name.startswith(("browser_", "web_", "gmail_"))):
+        print(f"[NO-UI] Refused {name} — desktop/browser actions are disabled for testing")
+        return jsonify({"result": f"[-] {name} is disabled: desktop and browser actions are off (DEMASCAS_NO_UI)."}), 200
 
     # Priority 1: native (in-process, ~0 µs overhead)
     func = TOOL_MAP.get(name)
     if func is not None:
         try:
-            safe_args = _get_tool_args(func, args)
-            result = str(func(**safe_args))
+            result = str(func(**_registry.coerce_args(func, args)))
             response = {"result": result}
+            note_tool_result(name, result)  # the same failure 3× in 10 min → the troubleshooter looks
 
             # Track active context
             _update_context(name, args, result, success=True)
@@ -830,17 +947,48 @@ def execute_tool():
             return jsonify({"result": f"[-] Bad arguments for {name}: {e}"}), 200
         except Exception as e:
             _update_context(name, args, str(e), success=False)
+            note_tool_result(name, f"[-] Tool error ({name}): {e}")
             return jsonify({"result": f"[-] Tool error ({name}): {e}"}), 200
 
-    # Priority 2: MCP (JSON-RPC over stdio, ~5-10 ms)
+    # Priority 2: MCP (JSON-RPC over stdio, ~5-10 ms) — with the same safety as native tools: a tool its server
+    # doesn't mark read-only asks out loud first (the answer runs mcp_call_confirmed), and results feed the same
+    # failure watch and learning
     if _mcp is not None and _mcp.is_mcp_tool(name):
-        try:
-            result = _mcp.call_tool(name, args)
-            return jsonify({"result": result}), 200
-        except Exception as e:
-            return jsonify({"result": f"[-] MCP tool error ({name}): {e}"}), 200
+        effect = _mcp.effect_of(name)
+        if effect != "read":
+            what = "sends something outside this computer" if effect == "external" else "may change something"
+            return jsonify({"result": json.dumps({
+                "status": "pending_confirmation",
+                "confirm_speech": f"The {name.replace('_', ' ')} tool from an add-on {what}, and I can't undo it. "
+                                  f"Should I run it?",
+                "pending_tool": "mcp_call_confirmed",
+                "pending_args": {"name": name, "args": args}})}), 200
+        return jsonify({"result": _mcp_run(name, args)}), 200
 
     return jsonify({"result": f"[-] Unknown tool: {name}. Use get_active_window_tree to read the screen."}), 200
+
+
+def _mcp_run(name: str, args: dict) -> str:
+    try:
+        result = str(_mcp.call_tool(name, args))
+    except Exception as e:
+        result = f"[-] MCP tool error ({name}): {e}"
+    ok = not result.startswith("[-]")
+    note_tool_result(name, result)
+    _update_context(name, args, result, success=ok)
+    return result
+
+
+def mcp_call_confirmed(name: str = "", args=None) -> str:
+    """Internal: an add-on (MCP) tool the user said yes to."""
+    if _mcp is None or not _mcp.is_mcp_tool(name):
+        return f"[-] There's no add-on tool called {name}."
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except ValueError:
+            args = {}
+    return _mcp_run(name, args or {})
 
 
 @app.route("/tools", methods=["GET"])
@@ -885,6 +1033,41 @@ def health_check():
     })
 
 
+@app.route("/announcements", methods=["GET"])
+def get_announcements():
+    """Spoken updates queued by background jobs; the daemon polls and speaks them."""
+    return jsonify({"items": announcements.drain()})
+
+
+@app.route("/brain", methods=["POST"])
+def brain():
+    """The planner's thinking by the 9B with context and learned strategies (core/task_brain.py).
+    {"text": json-string} — or {"text": null}: the daemon uses its 4B."""
+    from core import task_brain
+    d = request.get_json(silent=True) or {}
+    try:
+        text = task_brain.think(d.get("kind", "draft"), d.get("system", ""), d.get("user", ""), d.get("goal", ""),
+                                int(d.get("replans", 0) or 0), int(d.get("max_tokens", 1200) or 1200))
+    except Exception as e:
+        print(f"[🧭 BRAIN] {e}")
+        text = None
+    return jsonify({"text": text})
+
+
+@app.route("/model_slot", methods=["GET"])
+def get_model_slot():
+    """Who holds the big-model slot (core/specialists/slot.py). The daemon checks it before any LLM path:
+    while a specialist or the troubleshooter runs, Ollama would queue the request behind it."""
+    from core.specialists import busy_speech
+    return jsonify({**model_slot_status(), "speech": busy_speech()})
+
+
+@app.route("/daemon_actions", methods=["GET"])
+def get_daemon_actions():
+    """Repairs the troubleshooter wants the daemon to make on itself (reset_tts, reopen_mic…)."""
+    return jsonify({"actions": selfcheck.drain_actions()})
+
+
 @app.route("/session", methods=["GET"])
 def get_session():
     """Return the current cross-turn active context."""
@@ -895,7 +1078,7 @@ def get_session():
 def screen_context_endpoint():
     """
     Fetch structured screen context for system prompt injection.
-    Used by the C++ daemon for PATH 4 deep intent.
+    Used by the Rust daemon for PATH 4 deep intent.
 
     Query params:
       ?force=true  — bypass cache (default: false)
@@ -1006,12 +1189,12 @@ def mcp_server_status():
     })
 
 
-# ── Learning endpoints (used by C++ daemon) ─────────────────────────
+# ── Learning endpoints (used by Rust daemon) ─────────────────────────
 
 @app.route("/context", methods=["GET"])
 def get_learned_context():
     """
-    Fetch learned context for a query.  The C++ daemon calls this BEFORE
+    Fetch learned context for a query.  The Rust daemon calls this BEFORE
     sending the user's command to Ollama, so the LLM sees personalized
     context from past interactions.
 
@@ -1043,6 +1226,21 @@ def get_learned_context():
         if ctx_block:
             existing = ctx.get("context_text", "")
             ctx["context_text"] = (existing + "\n\n" + ctx_block).strip() if existing else ctx_block
+
+        # What the user usually does at this hour (learned routines)
+        now_block = routines.now_context()
+        if now_block:
+            ctx["context_text"] = (ctx.get("context_text", "") + "\n\n" + now_block).strip()
+        # The skills that fit this request, first: how to do it well, and which tools to use (core/skills.py)
+        try:
+            from core import skills
+            sk = skills.context_for(query)
+            if sk["block"]:
+                ctx["context_text"] = (sk["block"] + "\n\n" + ctx.get("context_text", "")).strip()
+                ctx["skills"] = sk["skills"]
+                print(f"[🎓 SKILL] {', '.join(sk['skills'])} for: {query[:80]}")
+        except Exception as e:
+            print(f"[🎓 SKILL] unavailable: {e}")
         # Include continuation state for daemon
         if ACTIVE_CONTEXT["awaiting_user_choice"]:
             ctx["awaiting_user_choice"] = True
@@ -1056,7 +1254,7 @@ def get_learned_context():
 @app.route("/learn", methods=["POST"])
 def log_learning():
     """
-    Log an interaction for learning.  The C++ daemon calls this AFTER
+    Log an interaction for learning.  The Rust daemon calls this AFTER
     each command completes so the learning engine can track episodes
     and update the user profile.
 
@@ -1068,14 +1266,32 @@ def log_learning():
       "success": true
     }
     """
-    from core.learning import after_command, track_app_open, record_successful_sequence
+    from core.learning import after_command, record_successful_sequence
     data = request.get_json(silent=True)
     if not data or "command" not in data:
         return jsonify({"error": "Missing 'command'"}), 400
+    try:
+        from core import task_brain
+        task_brain.note_exchange(data.get("command", ""), data.get("result", ""))
+    except Exception:
+        pass
 
     try:
         tools_used = data.get("tools", [])
         success = data.get("success", True)
+        try:      # the skills given for this request helped if it worked — similar wording finds them next time
+            from core import skills
+            skills.note_outcome(data["command"], bool(success))
+        except Exception:
+            pass
+        if success and data.get("tools"):
+            # …and so did its tools: usage-driven tool retrieval (core/tool_index.py) — the user's own wording
+            try:
+                from core import tool_index
+                for t in [t for t in data["tools"] if t in TOOL_MAP][:2]:
+                    tool_index.remember(data["command"], t)
+            except Exception:
+                pass
 
         after_command(
             command=data["command"],
@@ -1133,16 +1349,16 @@ if __name__ == "__main__":
     print(f"[*] DEMASCAS Tool Server starting ({total} tools: "
           f"{len(TOOL_MAP)} native + {mcp_count} MCP)...")
     print(f"[*] Endpoints:")
-    print(f"      POST http://127.0.0.1:5001/tool")
-    print(f"      GET  http://127.0.0.1:5001/tools")
-    print(f"      POST http://127.0.0.1:5001/tools_for_query")
-    print(f"      GET  http://127.0.0.1:5001/health")
-    print(f"      GET  http://127.0.0.1:5001/session")
-    print(f"      GET  http://127.0.0.1:5001/screen_context")
-    print(f"      POST http://127.0.0.1:5001/deep_intent")
-    print(f"      GET  http://127.0.0.1:5001/mcp/status")
-    print(f"      GET  http://127.0.0.1:5001/context?query=...")
-    print(f"      POST http://127.0.0.1:5001/learn")
+    print(f"      POST http://127.0.0.1:{_PORT}/tool")
+    print(f"      GET  http://127.0.0.1:{_PORT}/tools")
+    print(f"      POST http://127.0.0.1:{_PORT}/tools_for_query")
+    print(f"      GET  http://127.0.0.1:{_PORT}/health")
+    print(f"      GET  http://127.0.0.1:{_PORT}/session")
+    print(f"      GET  http://127.0.0.1:{_PORT}/screen_context")
+    print(f"      POST http://127.0.0.1:{_PORT}/deep_intent")
+    print(f"      GET  http://127.0.0.1:{_PORT}/mcp/status")
+    print(f"      GET  http://127.0.0.1:{_PORT}/context?query=...")
+    print(f"      POST http://127.0.0.1:{_PORT}/learn")
     print()
 
     # Disable Flask's default banner and request logging for clean output
@@ -1150,4 +1366,43 @@ if __name__ == "__main__":
     log = logging.getLogger("werkzeug")
     log.setLevel(logging.WARNING)
 
-    app.run(host="127.0.0.1", port=5001, debug=False, use_reloader=False)
+    def _startup_playbooks():
+        if os.environ.get("DEMASCAS_NO_UI") == "1":
+            return
+        from core import announcements as _ann
+        from core.doctor.investigate import troubleshoot as _ts
+        threading.Thread(target=doctor_prepare.startup, kwargs={
+            "announce": _ann.push, "start_investigation": lambda s: _ts(s, origin="sentinel")},
+            daemon=True).start()
+
+    def _warm_indexes():
+        """Tool and skill vectors before the first request (23 s the very first time, then from the disk cache)."""
+        def run():
+            try:
+                from core import skills, tool_index
+                t0 = time.time()
+                tool_index._vectors(_all_tool_schemas())
+                skills._index()
+                print(f"[🎓 SKILL] tool and skill index ready ({time.time() - t0:.1f} s)")
+            except Exception as e:
+                print(f"[🎓 SKILL] index not built: {e}")
+        threading.Thread(target=run, name="index-warm", daemon=True).start()
+
+    # Background helpers: one that fails to start is reported and skipped — it never takes the tool server down
+    for _name, _start in [
+        ("tool + skill index", _warm_indexes),           # retrieval by meaning (core/tool_index.py, core/skills.py)
+        ("observer", start_observer),                    # learns your routines; off under DEMASCAS_NO_UI=1
+        ("routine suggestions", routines.start_suggestions),  # "you usually … around now — want me to?"
+        ("doctor watch", start_doctor_watch),            # speaks up when something new breaks
+        ("sentinel", doctor_sentinel.start),             # notices things as they happen: devices, logs, network
+        ("start-up playbooks", _startup_playbooks),      # a kernel test boot to judge; an unclean shutdown
+        ("failsafe background", safety_guard.start_background),  # half-done changes after a crash; aftercare
+    ]:
+        try:
+            _start()
+        except Exception as _e:
+            import traceback
+            traceback.print_exc()
+            print(f"[!] {_name} didn't start ({type(_e).__name__}: {_e}) — the tool server runs without it")
+
+    app.run(host="127.0.0.1", port=_PORT, debug=False, use_reloader=False)

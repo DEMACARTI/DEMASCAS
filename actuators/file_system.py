@@ -1,30 +1,82 @@
 """
 DEMASCAS — actuators/file_system.py
-The Librarian: Local RAG capabilities — PDF reading, file searching,
-and the watchdog-based file observer for automated document processing.
+The Librarian: finding, opening, creating and deleting files and folders (journaled, undoable), and PDF
+summaries.
 """
 
 import glob
 import os
+import re
 import subprocess
-import sys
 import time
 
 import ollama
 import PyPDF2
 
+from core import llm
 from core.utils import resolve_safe_path
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-WATCH_DIRECTORY = os.path.expanduser("~/Desktop/DEMASCAS_Inbox")
-OLLAMA_MODEL = "gemma4:31b-cloud"
+OLLAMA_MODEL = os.environ.get("DEMASCAS_LLM_MODEL", "qwen3.5:9b")
 
 
 # ---------------------------------------------------------------------------
 # PDF summarization
 # ---------------------------------------------------------------------------
+
+_DOC_CHARS = 12000
+
+
+def document_text(path: str) -> str:
+    """A document's text as Markdown — headings, lists and TABLES kept (Microsoft's MarkItDown: PDF, DOCX, PPTX,
+    XLSX, HTML, CSV, JSON…). PyPDF2 for PDFs when MarkItDown isn't installed. '' if nothing readable."""
+    try:
+        from markitdown import MarkItDown
+        return (MarkItDown().convert(path).text_content or "").strip()
+    except ImportError:
+        pass
+    except Exception as e:
+        print(f"[📄 DOC] MarkItDown couldn't read {os.path.basename(path)}: {e}")
+    if path.lower().endswith(".pdf"):
+        try:
+            with open(path, "rb") as f:
+                return "\n".join(p.extract_text() or "" for p in PyPDF2.PdfReader(f).pages).strip()
+        except Exception:
+            return ""
+    return ""
+
+
+def read_document(path: str, question: str = "") -> str:
+    """Read a document (PDF, Word, PowerPoint, Excel, HTML, CSV…) as text. With `question`, the parts about it come
+    first. Long documents are cut; ask a question to get the part you need."""
+    full = os.path.expanduser((path or "").strip())
+    if not full:
+        return "[-] No file given."
+    if not os.path.isabs(full):
+        full = os.path.join(os.path.expanduser("~"), full)
+    if not os.path.isfile(full):
+        return f"[-] There's no file at {path}. Use find_file to locate it first."
+    text = document_text(full)
+    if not text:
+        return f"[-] I couldn't read any text in {os.path.basename(full)} (it may be scanned images)."
+    head = f"{os.path.basename(full)} ({len(text)} characters):\n"
+    if question and len(text) > _DOC_CHARS:
+        words = {w for w in re.findall(r"[a-z0-9]{3,}", question.lower())}
+        parts = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+        ranked = sorted(range(len(parts)), key=lambda i: -sum(w in parts[i].lower() for w in words))
+        keep, used = set(), 0
+        for i in ranked:
+            if used + len(parts[i]) > _DOC_CHARS:
+                break
+            keep.add(i)
+            used += len(parts[i])
+        text = "\n\n".join(parts[i] for i in sorted(keep)) + "\n\n[… only the parts about the question]"
+    elif len(text) > _DOC_CHARS:
+        text = text[:_DOC_CHARS] + f"\n\n[… cut at {_DOC_CHARS} characters — ask with a question for a later part]"
+    return head + text
+
 
 def summarize_latest_pdf() -> str:
     """
@@ -46,21 +98,7 @@ def summarize_latest_pdf() -> str:
     file_name = os.path.basename(latest_pdf)
     print(f"[*] Found target: '{file_name}'. Extracting text...")
 
-    pages: list[str] = []
-    try:
-        with open(latest_pdf, 'rb') as file:
-            reader = PyPDF2.PdfReader(file)
-            for i in range(min(3, len(reader.pages))):
-                page_text = reader.pages[i].extract_text()
-                if page_text:
-                    pages.append(page_text)
-                    # Stop early if we already have enough text for the LLM
-                    if sum(len(p) for p in pages) >= 4000:
-                        break
-    except Exception as e:
-        return f"Failed to read PDF: {e}"
-
-    text_content = "\n".join(pages)
+    text_content = document_text(latest_pdf)        # all pages, tables kept (it used to read only the first 3)
     if not text_content.strip():
         return f"Failed: '{file_name}' appears to be empty or contains only images."
 
@@ -68,13 +106,14 @@ def summarize_latest_pdf() -> str:
 
     summary_prompt = (
         f"Summarize the following document in 3 concise bullet points:\n\n"
-        f"{text_content[:4000]}"
+        f"{text_content[:10000]}"
     )
 
     response = ollama.chat(
         model=OLLAMA_MODEL,
         messages=[{'role': 'user', 'content': summary_prompt}],
-        options={"num_ctx": 4096, "num_predict": 300, "temperature": 0},
+        options=llm.ollama_options(300, 0),
+        keep_alive=llm.KEEP_ALIVE,
     )
 
     return f"Summary of {file_name}:\n" + response['message']['content']
@@ -156,6 +195,11 @@ def create_file(file_path: str, content: str = "") -> str:
 
         with open(expanded, 'w', encoding='utf-8') as f:
             f.write(content)
+        try:
+            from core.safety import records
+            records.file_created(expanded)  # "undo that" moves it to the Trash
+        except Exception:
+            pass
 
         size = os.path.getsize(expanded)
         return f"Success: Created '{file_path}' ({size} bytes)."
@@ -165,11 +209,48 @@ def create_file(file_path: str, content: str = "") -> str:
         return f"Failed to create file: {e}"
 
 
+def create_folder(folder_path: str) -> str:
+    """
+    Creates a new folder (directory) at the given path.
+    Parent directories are created automatically if they don't exist.
+
+    SAFETY: The system prompt instructs the LLM to always ask the user
+    for verbal confirmation before calling this tool.
+
+    Args:
+        folder_path: Absolute or ~-relative path (e.g. '~/Downloads/test').
+
+    Returns:
+        A success/failure message string.
+    """
+    expanded = str(resolve_safe_path(folder_path))
+    print(f"[*] DEMASCAS is creating folder: {expanded}")
+
+    try:
+        if os.path.isdir(expanded):
+            return f"Refused: folder '{folder_path}' already exists."
+        if os.path.exists(expanded):
+            return (f"Refused: '{folder_path}' already exists as a file. "
+                    "Tell the user and ask for a different name.")
+
+        os.makedirs(expanded)
+        try:
+            from core.safety import records
+            records.file_created(expanded)
+        except Exception:
+            pass
+        return f"Success: Created folder '{folder_path}'."
+    except PermissionError:
+        return f"Failed: Permission denied for '{folder_path}'."
+    except Exception as e:
+        return f"Failed to create folder: {e}"
+
+
 def delete_file(file_path: str) -> str:
     """
     Deletes a file (or empty directory) at the given path.
-    Moves to macOS Trash via Finder AppleScript when possible so the
-    user can recover it.  Falls back to os.remove for non-Finder paths.
+    Moves it to the Trash (`gio trash`) so the user can recover it; without gio it's moved into the change folder
+    (core/safety) — never deleted outright.
 
     SAFETY: The system prompt instructs the LLM to always ask the user
     for verbal confirmation before calling this tool.
@@ -186,28 +267,26 @@ def delete_file(file_path: str) -> str:
     if not os.path.exists(expanded):
         return f"Failed: '{file_path}' does not exist."
 
-    if sys.platform.startswith('darwin'):
-        # macOS: Prefer Trash via Finder (recoverable) over hard delete
-        result = subprocess.run(
-            ['osascript', '-e',
-             f'tell application "Finder" to delete '
-             f'(POSIX file "{expanded}" as alias)'],
-            capture_output=True, text=True, timeout=10,
-        )
+    # the Trash, journaled (undo moves it back)
+    from core.safety import records
+    from core.safety.recipes import path_protected
+    if path_protected(expanded):
+        return f"Refused: '{file_path}' is part of DEMASCAS or a system folder."
+    if os.path.isdir(expanded) and os.listdir(expanded):
+        return (f"Refused: '{file_path}' is a non-empty directory. "
+                "DEMASCAS won't delete directories with contents.")
+    if os.path.exists("/usr/bin/gio"):
+        # freedesktop Trash (recoverable from Files → Trash, and by "undo that")
+        started = time.time()
+        result = subprocess.run(['/usr/bin/gio', 'trash', '--', expanded],
+                                capture_output=True, text=True, timeout=10)
         if result.returncode == 0:
-            return f"Success: Moved '{file_path}' to Trash."
-
-    # Fallback: hard delete (used on Linux or if Finder fails)
+            records.file_trashed(expanded, started)
+            return f"Success: Moved '{file_path}' to Trash. Say 'undo that' to bring it back."
+    # No Trash: never a hard delete — it moves into DEMASCAS's undo area
     try:
-        if os.path.isfile(expanded):
-            os.remove(expanded)
-        elif os.path.isdir(expanded) and not os.listdir(expanded):
-            os.rmdir(expanded)
-        else:
-            return (f"Refused: '{file_path}' is a non-empty directory. "
-                    "DEMASCAS won't delete directories with contents.")
-
-        return f"Success: Deleted '{file_path}'."
+        records.file_moved_away(expanded)
+        return f"Success: Removed '{file_path}' (kept a copy — say 'undo that' to bring it back)."
     except PermissionError:
         return f"Failed: Permission denied for '{file_path}'."
     except Exception as e:
@@ -217,6 +296,53 @@ def delete_file(file_path: str) -> str:
 # ---------------------------------------------------------------------------
 # File search & open
 # ---------------------------------------------------------------------------
+
+_HOME = os.path.expanduser("~")
+_HOME_SEARCH_DEPTH = 4
+# Never descend into these — huge and never what the user means by "my file"
+_SKIP_DIRS = {"venv", "node_modules", "__pycache__", "site-packages", "snap"}
+
+
+def _norm_name(name: str) -> str:
+    """Lowercase and drop separators so 'lab_briefing' matches 'Lab Briefing'."""
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def _walk_matches(top: str, partial_norm: str, ext_lower: str | None,
+                  is_generic: bool, max_depth: int | None = None,
+                  limit: int = 50) -> list[dict]:
+    """Walk `top` collecting files that match the (normalized) name/extension."""
+    matches = []
+    top_depth = top.rstrip(os.sep).count(os.sep)
+    for root, dirs, files in os.walk(top):
+        # Prune hidden and junk directories below the search root (the root
+        # itself may be inside one, e.g. ~/.config)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _SKIP_DIRS]
+        if max_depth is not None and root.count(os.sep) - top_depth >= max_depth:
+            dirs[:] = []
+        for fname in files:
+            if fname.startswith("."):
+                continue
+            name_lower = fname.lower()
+            if ext_lower and not name_lower.endswith("." + ext_lower):
+                continue
+            if not is_generic and partial_norm not in _norm_name(fname):
+                continue
+
+            full_path = os.path.join(root, fname)
+            try:
+                size_bytes = os.path.getsize(full_path)
+            except OSError:
+                size_bytes = 0
+            matches.append({
+                "name": fname,
+                "path": full_path,
+                "size_mb": round(size_bytes / (1024 * 1024), 2),
+            })
+            if len(matches) >= limit:
+                return matches
+    return matches
+
 
 def find_file(folder: str, partial_name: str, extension: str = None) -> dict:
     """
@@ -256,46 +382,27 @@ def find_file(folder: str, partial_name: str, extension: str = None) -> dict:
         partial_lower = "" if is_generic else clean_name.lower()
         ext_lower = extension.lower().lstrip(".") if extension else None
 
-        matches = []
-        for root, _dirs, files in os.walk(expanded):
-            # Skip hidden directories
-            if any(part.startswith(".") for part in root.split(os.sep) if part):
-                continue
-            for fname in files:
-                if fname.startswith("."):
-                    continue
-                name_lower = fname.lower()
+        partial_norm = _norm_name(partial_lower)
+        if not partial_norm:
+            is_generic = True
+        matches = _walk_matches(expanded, partial_norm, ext_lower, is_generic)
+        searched = folder
 
-                # In generic mode: only filter by extension
-                if is_generic:
-                    if ext_lower and not name_lower.endswith("." + ext_lower):
-                        continue
-                else:
-                    # Normal mode: match partial name
-                    if partial_lower not in name_lower:
-                        continue
-                    if ext_lower and not name_lower.endswith("." + ext_lower):
-                        continue
-
-                full_path = os.path.join(root, fname)
-                try:
-                    size_bytes = os.path.getsize(full_path)
-                except OSError:
-                    size_bytes = 0
-                matches.append({
-                    "name": fname,
-                    "path": full_path,
-                    "size_mb": round(size_bytes / (1024 * 1024), 2),
-                })
-                if len(matches) >= 50:
-                    break
-            if len(matches) >= 50:
-                break
+        # Nothing in the requested folder — widen to the whole home folder
+        # (the model often guesses the wrong folder, e.g. ~/Documents for a
+        # file that sits in ~).
+        if not matches and not is_generic \
+                and os.path.realpath(expanded) != os.path.realpath(_HOME):
+            matches = _walk_matches(_HOME, partial_norm, ext_lower, is_generic,
+                                    max_depth=_HOME_SEARCH_DEPTH)
+            if matches:
+                searched = "~ (home folder)"
+                print(f"[*] find_file: not in '{folder}', found in home folder")
 
         # Sort by relevance: exact name match first, then by size descending
         if not is_generic and partial_lower:
             matches.sort(key=lambda m: (
-                0 if partial_lower == m["name"].lower().rsplit(".", 1)[0] else 1,
+                0 if partial_norm == _norm_name(m["name"].rsplit(".", 1)[0]) else 1,
                 -m["size_mb"]
             ))
         else:
@@ -317,9 +424,10 @@ def find_file(folder: str, partial_name: str, extension: str = None) -> dict:
             if top:
                 msg = (f"Found {len(matches)} file(s) matching '{partial_name}'"
                        + (f" with extension .{ext_lower}" if ext_lower else "")
-                       + f" in {folder}.")
+                       + f" in {searched}.")
             else:
-                msg = f"No files matching '{partial_name}' found in {folder}."
+                msg = (f"No files matching '{partial_name}' found in {folder} "
+                       "or anywhere in the home folder. Tell the user — do NOT guess a path.")
 
         return {
             "success": True,
@@ -340,8 +448,8 @@ def find_file(folder: str, partial_name: str, extension: str = None) -> dict:
 
 def open_file(file_path: str) -> dict:
     """
-    Opens any file at the given absolute path using macOS `open` command
-    (which uses the default application for that file type).
+    Opens any file with the default application for its type
+    (`gio open`) and brings that application forward.
     Uses resolve_safe_path() to fix hallucinated usernames.
     Returns: {"success": True/False, "message": str}
     """
@@ -351,15 +459,41 @@ def open_file(file_path: str) -> dict:
         print(f"[*] open_file: resolved '{file_path}' → '{expanded}'")
 
         if not os.path.exists(expanded):
-            return {"success": False,
-                    "message": f"File not found: '{file_path}'. Resolved to '{expanded}'."}
+            # The model often invents a path for a real file — look for the
+            # same filename anywhere in the home folder before giving up.
+            base = os.path.basename(expanded)
+            stem, ext = os.path.splitext(base)
+            ext_lower = ext.lower().lstrip(".") or None
+            hits = _walk_matches(_HOME, _norm_name(stem), ext_lower, False,
+                                 max_depth=_HOME_SEARCH_DEPTH, limit=5) if _norm_name(stem) else []
+            exact = [h for h in hits if h["name"].lower() == base.lower()]
+            if len(exact) == 1:
+                expanded = exact[0]["path"]
+                print(f"[*] open_file: '{file_path}' not found, using '{expanded}'")
+            else:
+                # Offer the newest real files of the same type instead
+                candidates = hits or (_walk_matches(_HOME, "", ext_lower, True,
+                                                    max_depth=_HOME_SEARCH_DEPTH)
+                                      if ext_lower else [])
+                candidates.sort(key=lambda m: os.path.getmtime(m["path"]), reverse=True)
+                msg = f"File not found: '{file_path}'. Do NOT guess another path."
+                if candidates:
+                    msg += (" Real files that may be what the user meant: "
+                            + "; ".join(c["path"] for c in candidates[:5])
+                            + ". Ask the user which one, or open it if one clearly matches their request.")
+                else:
+                    msg += " Use find_file with part of the name the user said."
+                return {"success": False, "message": msg}
 
-        result = subprocess.run(
-            ["open", expanded],
-            capture_output=True, text=True, timeout=10,
-        )
+        cmd = ["/usr/bin/gio", "open", expanded] if os.path.exists("/usr/bin/gio") else ["xdg-open", expanded]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         if result.returncode == 0:
             fname = os.path.basename(expanded)
+            # Wayland doesn't bring the opened app forward by itself
+            from actuators.system_control_linux import focus_default_app
+            app_name = focus_default_app(expanded)
+            if app_name:
+                return {"success": True, "message": f"Opened '{fname}' in {app_name}."}
             return {"success": True,
                     "message": f"Opened '{fname}' with its default application."}
         else:
@@ -375,83 +509,9 @@ def open_file(file_path: str) -> dict:
 
 # ---------------------------------------------------------------------------
 
-def send_mac_notification(title: str, text: str) -> None:
-    """Triggers a native notification with a sound (macOS only)."""
-    if sys.platform.startswith('darwin'):
-        script = f'display notification "{text}" with title "{title}" sound name "Glass"'
-        subprocess.run(["osascript", "-e", script])
-    # Linux: notifications not implemented yet (would require notify-send)
-
 
 # ---------------------------------------------------------------------------
 # File-watcher daemon (Observer pattern)
 # ---------------------------------------------------------------------------
 
-def summarize_with_ollama(file_path: str, content: str) -> None:
-    """Sends file content to the local Ollama LLM and shows a notification."""
-    print(f"[*] DEMASCAS is reading: {file_path}...")
 
-    prompt = (
-        "You are DEMASCAS, a highly efficient system AI. "
-        "Summarize the following text in exactly 2 short, concise bullet points. "
-        f"Text to summarize:\n\n{content}"
-    )
-
-    try:
-        response = ollama.chat(
-            model=OLLAMA_MODEL,
-            messages=[{'role': 'user', 'content': prompt}],
-        )
-        summary = response['message']['content'].strip()
-
-        print("\n[+] Summary Generated:\n" + summary + "\n")
-
-        short_summary = summary.replace('"', "'")[:200] + "..."
-        send_mac_notification("DEMASCAS: File Summarized", short_summary)
-
-    except Exception as e:
-        print(f"[-] Error connecting to DEMASCAS Engine (Ollama): {e}")
-
-
-def start_file_observer() -> None:
-    """
-    Starts a watchdog observer that monitors WATCH_DIRECTORY for new
-    .txt/.md files and auto-summarizes them.
-    """
-    from watchdog.events import FileSystemEventHandler
-    from watchdog.observers import Observer
-
-    class _Handler(FileSystemEventHandler):
-        def on_created(self, event):
-            if event.is_directory:
-                return
-            file_path = event.src_path
-            if file_path.endswith((".txt", ".md")):
-                try:
-                    time.sleep(1)  # Wait for the file to finish writing
-                    with open(file_path, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                    if content.strip():
-                        summarize_with_ollama(file_path, content)
-                    else:
-                        print(f"[*] Ignored empty file: {file_path}")
-                except Exception as e:
-                    print(f"[-] Error reading file: {e}")
-
-    os.makedirs(WATCH_DIRECTORY, exist_ok=True)
-
-    observer = Observer()
-    observer.schedule(_Handler(), WATCH_DIRECTORY, recursive=False)
-
-    print(f"[*] DEMASCAS Observer Active.")
-    print(f"[*] Watching for new files in: {WATCH_DIRECTORY}")
-    print("[*] Press Ctrl+C to stop.")
-
-    observer.start()
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        observer.stop()
-        print("\n[*] DEMASCAS Observer shutting down.")
-    observer.join()

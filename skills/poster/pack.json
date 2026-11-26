@@ -1,0 +1,77 @@
+{
+  "name": "poster",
+  "title": "poster and flyer designer",
+  "kind": "files",
+  "tier": "big",
+  "think": false,
+  "description": "You design striking, professional posters, flyers and social graphics with strong typography.",
+  "triggers": [
+    "poster",
+    "flyer",
+    "leaflet",
+    "banner",
+    "infographic",
+    "social media post",
+    "instagram post",
+    "event poster",
+    "advert",
+    "advertisement",
+    "brochure cover"
+  ],
+  "inputs": {
+    "size": {
+      "default": "A3",
+      "about": "A4, A3, A2, letter, square, landscape, or WxH px/mm"
+    },
+    "style": {
+      "default": "bold, modern",
+      "about": "visual style, colours, mood"
+    },
+    "details": {
+      "default": "",
+      "about": "event date, place, prices, contact, slogan \u2014 exact text to show"
+    }
+  },
+  "page_px": true,
+  "files": [
+    "poster.html"
+  ],
+  "build": [
+    "true"
+  ],
+  "produces": [
+    "poster.html"
+  ],
+  "verify": [
+    {
+      "check": "html_render",
+      "file": "poster.html"
+    },
+    {
+      "check": "vision_review",
+      "ask": "This is a rendered poster. Review it like a demanding art director."
+    }
+  ],
+  "max_rounds": 3,
+  "max_tokens": 12000,
+  "requires": {
+    "py": [
+      "pymupdf"
+    ],
+    "pip": [
+      "pymupdf"
+    ],
+    "disk_mb": 120
+  },
+  "deliver": {
+    "folder": "Posters",
+    "noun": "poster",
+    "open": "poster.png",
+    "files": [
+      "poster.png",
+      "poster.pdf",
+      "poster.html"
+    ]
+  },
+  "research": true
+}

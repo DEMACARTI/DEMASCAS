@@ -7,6 +7,8 @@ This module categorizes tools and matches user intent to select the
 smallest relevant subset.
 """
 
+import re
+
 # ── File search keywords — triggers find_file + open_file inclusion ──
 
 FILE_SEARCH_KEYWORDS = [
@@ -46,27 +48,35 @@ TOOL_CATEGORIES = {
     ],
     "app_management": [
         "open_application", "quit_application", "activate_application",
-        "list_running_applications", "wait_for_app_ready",
+        "list_running_applications", "list_installed_applications",
+        "wait_for_app_ready",
     ],
     "web_browsing": [
         "open_url", "search_web", "read_webpage", "switch_tab",
+    ],
+    "media": ["media_control", "web_youtube_search", "web_youtube_play_first"],
+    "tabs": [
+        "browser_tab_summary", "browser_close_duplicate_tabs", "browser_new_tab",
+        "browser_list_tabs", "browser_switch_to_tab", "browser_close_tab",
     ],
     "browser": [
         "browser_navigate", "browser_navigate_and_wait",
         "browser_new_tab", "browser_close_tab",
         "browser_list_tabs", "browser_switch_to_tab",
-        "browser_back", "browser_forward", "browser_reload",
+        "browser_back", "browser_forward", "browser_reload", "browser_get_title",
+        "open_url_and_wait", "browser_wait_for_element", "wait_for_element",
         "browser_get_page_text", "browser_get_links", "browser_get_inputs",
         "browser_click", "browser_click_text",
         "browser_type", "browser_type_by_label", "browser_press_key",
         "browser_scroll", "browser_scroll_to_element",
         "browser_fill_form", "browser_select_option",
         "browser_wait_for_element", "browser_wait_for_page_load",
-        "browser_get_dom_summary", "browser_get_url",
+        "browser_get_dom_summary", "browser_get_url", "browser_snapshot", "browser_click_ref",
+        "browser_get_page_html", "browser_click_xpath", "browser_check_checkbox",
+        "browser_submit_form", "browser_element_exists",
     ],
     "web_agent": [
         "web_analyze_page", "web_scan_for_obstacles", "web_handle_obstacle",
-        "web_search", "web_read_article", "web_research",
         "web_execute_goal", "web_smart_click",
     ],
     "gmail_browser": [
@@ -82,11 +92,11 @@ TOOL_CATEGORIES = {
         "browser_get_page_text", "browser_click_text",
     ],
     "file_management": [
-        "list_files_in_folder", "create_file", "delete_file",
-        "summarize_latest_pdf", "find_file", "open_file",
+        "find_file", "open_file", "list_files_in_folder",
+        "summarize_latest_pdf", "create_file", "create_folder", "delete_file", "read_document",
     ],
     "screen_reading": [
-        "get_active_window_tree", "list_open_windows",
+        "describe_screen", "get_active_window_tree", "list_open_windows",
     ],
     "vision": [
         "vision_execute",
@@ -97,6 +107,27 @@ TOOL_CATEGORIES = {
     "memory": [
         "save_memory", "retrieve_memories",
     ],
+    "activity": [
+        "activity_summary", "pause_learning", "resume_learning", "forget_activity",
+    ],
+    "system_doctor": [
+        "troubleshoot", "system_check", "doctor_status", "doctor_fix", "troubleshoot_status",
+        "doctor_report", "doctor_cancel", "troubleshoot_cancel", "forget_fix",
+    ],
+    "undo": [
+        "undo_change", "list_changes", "undo_since", "undo_plan",
+    ],
+    "devices": [
+        "whats_connected", "device_status", "phone_import_photos", "scan_usb_drive", "nearby_computers",
+        "send_to_device", "watch_report", "readiness_report", "prepare_rescue_kit",
+    ],
+    "specialist": [
+        "ask_specialist", "specialist_status", "specialist_result", "cancel_specialist",
+        "list_skills", "skills_disk_usage", "install_skill", "remove_skill",
+    ],
+    "routines": [
+        "run_routine", "list_routines", "teach_routine", "forget_routine",
+    ],
     "clipboard": [
         "get_clipboard", "set_clipboard",
     ],
@@ -104,12 +135,95 @@ TOOL_CATEGORIES = {
         "type_text", "type_and_submit",
     ],
     "weather": [
-        "search_web", "read_webpage",
+        "get_weather", "smart_search",
+    ],
+    "news": [
+        "get_news", "smart_search", "read_webpage",
+    ],
+    "communication": [
+        "read_current_email", "compose_email", "smart_reply", "extract_contact",
     ],
     "realtime": [
-        "smart_search", "search_web",
+        "smart_search", "search_web", "research",
+    ],
+    "assignment": [
+        "do_assignment", "assignment_status", "cancel_assignment", "assignment_submit",
+    ],
+    "screen_task": [
+        "do_screen_task", "task_followup", "screen_task_status", "cancel_screen_task", "continue_screen_task",
+        "answer_from_screen", "ensure_open",
+    ],
+    "updates": [
+        "updates_check", "updates_install",
+    ],
+    "understanding": [
+        "last_understanding",
+    ],
+    "messaging": [
+        "open_chat", "answer_from_screen", "ensure_open",
+    ],
+    "advice": [
+        "advise", "smart_search", "research",
+    ],
+    "strategies": [
+        "list_strategies", "forget_strategy", "locate", "ensure_open",
+    ],
+    "shell": [
+        "run_command", "learn_how_to",
+    ],
+    "math": [
+        "calculate",
+    ],
+    "skills_addons": [
+        "find_skill", "forget_skill", "list_skills", "list_addons", "add_addon", "remove_addon",
+    ],
+    "howto": [
+        "learn_how_to", "forget_howto",
     ],
 }
+
+_COMPLAINT = re.compile(
+    r"(n'?t|not|stopped|never) work|keeps? (crash|freez|disconnect|drop|fail|lag|hang|restart|clos|turning off)|"
+    r"won'?t (open|start|connect|load|play|turn on)|what'?s wrong with|what is wrong with|\bis broken|\bcrash(es|ed|ing)?\b|"
+    r"look into what happened|can'?t hear you|stopped (talking|speaking)|not (detected|charging|responding)|troubleshoot")
+
+_SPECIALIST = re.compile(
+    r"\b(make|create|design|build|draw|write|generate|prepare)\b.*\b(presentation|slides|slide deck|pitch deck|poster|"
+    r"flyer|infographic|pcb|circuit|schematic|verilog|fpga|3d model|diagram|flowchart|essay|report|whitepaper)\b|"
+    r"\bthink (hard|harder|carefully|deeply)\b|\b(prove that|big brain)\b|\banaly[sz]e (this|the|my) (spreadsheet|data|csv)")
+
+# Phrasings where one tool is clearly right (first match wins; checked before the broader pins below)
+_PINS = [
+    (re.compile(r"\b(updates?|up to date|upgrade)\b(?!.*\b(driver|bios|firmware)\b)"), ["updates_check", "updates_install"]),
+    (re.compile(r"\bwhat did you (understand|think i meant|take that)\b"), ["last_understanding"]),
+    (re.compile(r"\bopen\b.*\bchat\b|\bchat (with|of|named)\b|\b\w+'s chat\b"), ["open_chat", "answer_from_screen"]),
+    (re.compile(r"\b(guide|guidance|roadmap|road map|learning path|study plan|mentor|advice|advise)\b|"
+                r"\b(how|where) (should|do|can) (i|he|she|they|we) (start|begin)\b|"
+                r"\bwhat should (i|he|she|they|we) (learn|study|focus on)\b"), ["advise"]),
+    (re.compile(r"\b(strateg(y|ies))\b"), ["list_strategies", "forget_strategy"]),
+    (re.compile(r"\bwhere (is|are|do i have) (my )?\w+"), ["locate", "ensure_open"]),
+    # "read the screen and …", "write the code where my cursor is": read everything, do it (actuators/screen_task.py)
+    (re.compile(r"\b(read|look at|check|understand|see)\b.{0,40}\b(screen|this (problem|question|page|error|"
+                r"document|email|text)|the context)\b.*\b(and|then)\b|\bwhere (my|the) cursor\b|"
+                r"\b(on|from) (my|the) screen\b.*\b(write|solve|reply|answer|explain|fix|fill|do)\b|"
+                r"\b(problem|question|assessment|assignment|error|email|document)\b.*\b(look at|read|understand)\b.*"
+                r"\b(and|then)\b|\b(write|generate|put|paste)\b.*\b(solution|code|answer)\b.*\b(in|into) "
+                r"(the|my) (code )?editor\b"),
+     ["do_screen_task", "task_followup"]),
+    (re.compile(r"\bwhat are you watching\b|\bwhat do you (watch|monitor)\b|\bnoticed today\b"), ["watch_report"]),
+    (re.compile(r"\b(rescue kit|prepare for (an )?emergenc)"), ["prepare_rescue_kit", "readiness_report"]),
+    (re.compile(r"\b(how )?prepared\b|\breadiness\b|\bready for (an )?emergenc"), ["readiness_report", "prepare_rescue_kit"]),
+    (re.compile(r"\b(computers?|laptops?|pcs?|devices?) nearby\b|\bnearby (computers?|laptops?|devices?)\b|"
+                r"\bother (computer|laptop|pc)s?\b(?!.*\b(send|share|transfer)\b)"), ["nearby_computers"]),
+    (re.compile(r"\b(investigation|investigating|troubleshoot(ing)?)\b.*\b(going|status|found|find)\b|"
+                r"\bwhat did you find\b"), ["troubleshoot_status"]),
+    (re.compile(r"\bweather\b|\bforecast\b|\btemperature (in|at|outside)\b"), ["get_weather"]),
+    (re.compile(r"\b(news|headlines)\b"), ["get_news", "smart_search"]),
+    (re.compile(r"\bwrite (me )?(a |an )?(\w+ )?(script|program|function|class|code)\b"), ["ask_specialist"]),
+    (re.compile(r"\b(latest|current|newest|today'?s?|yesterday|this week|right now|price of|who won|score)\b"
+                r"(?!.*\b(on my|my (laptop|computer|pc|phone)|this (laptop|computer)|tab|window|app)\b)"),
+     ["smart_search"]),
+]
 
 # ── Intent keyword → category mapping ────────────────────────────────
 # Each keyword maps to one or more categories to include.
@@ -133,7 +247,6 @@ INTENT_KEYWORDS = {
     "enter":       ["typing", "keyboard"],
     "input":       ["typing", "ui_interaction"],
     "fill":        ["typing", "ui_interaction"],
-    "search for":  ["typing", "web_browsing"],
 
     # Scrolling
     "scroll":      ["ui_interaction", "screen_reading"],
@@ -150,6 +263,10 @@ INTENT_KEYWORDS = {
     "activate":    ["app_management"],
     "running":     ["app_management"],
     "apps":        ["app_management"],
+    "app ":        ["app_management"],
+    "application": ["app_management"],
+    "installed":   ["app_management"],
+    "programs":    ["app_management"],
 
     # Web
     "website":     ["web_browsing", "browser"],
@@ -158,7 +275,7 @@ INTENT_KEYWORDS = {
     "browse":      ["web_browsing", "browser"],
     "google":      ["web_browsing", "web_agent"],
     "search":      ["web_browsing", "memory"],
-    "tab":         ["web_browsing", "browser", "keyboard"],
+    "tab":         ["tabs", "web_browsing", "browser", "keyboard"],
     "safari":      ["web_browsing", "app_management"],
     "chrome":      ["web_browsing", "app_management"],
     "firefox":     ["web_browsing", "app_management"],
@@ -178,16 +295,18 @@ INTENT_KEYWORDS = {
     "form":        ["browser"],
     "checkbox":    ["browser"],
     "dropdown":    ["browser"],
-    "article":     ["web_agent"],
-    "research":    ["web_agent"],
+    "article":     ["realtime"],
+    "research":    ["realtime"],
 
     # Gmail (browser-based)
     "gmail":       ["gmail_browser", "browser"],
-    "email":       ["gmail_browser"],
+    "email":       ["communication", "gmail_browser"],
     "compose":     ["gmail_browser"],
     "draft":       ["gmail_browser"],
     "inbox":       ["gmail_browser", "browser"],
-    "mail":        ["gmail_browser"],
+    "mail":        ["communication", "gmail_browser"],
+    "reply to":    ["communication"],
+    "contact":     ["communication"],
 
     # YouTube
     "youtube":     ["youtube", "browser"],
@@ -218,6 +337,56 @@ INTENT_KEYWORDS = {
     "locate":      ["file_management"],
     "open file":   ["file_management"],
     "open pdf":    ["file_management"],
+    "calculat":    ["math"],
+    "skill":       ["skills_addons"],
+    "add-on":      ["skills_addons"],
+    "addon":       ["skills_addons"],
+    "plugin":      ["skills_addons"],
+    "mcp":         ["skills_addons"],
+    "percent":     ["math"],
+    "days left":   ["math"],
+    "how many days": ["math"],
+    "how long until": ["math"],
+    "terminal":    ["shell"],
+    "command":     ["shell"],
+    "gsettings":   ["shell"],
+    "install":     ["shell"],
+    "uninstall":   ["shell"],
+    "apt ":        ["shell"],
+    "package":     ["shell"],
+    "upgrade":     ["shell"],
+    "disk space":  ["shell", "system_doctor"],
+    "free space":  ["shell"],
+    "storage":     ["shell"],
+    "memory usage": ["shell"],
+    "ram usage":   ["shell"],
+    "cpu":         ["shell"],
+    "ip address":  ["shell"],
+    "my ip":       ["shell"],
+    "process":     ["shell"],
+    "kill ":       ["shell"],
+    "service":     ["shell"],
+    "systemctl":   ["shell"],
+    "git ":        ["shell"],
+    "pip ":        ["shell"],
+    "kernel":      ["shell"],
+    "hostname":    ["shell"],
+    "uptime":      ["shell"],
+    "version":     ["shell"],
+    "run the script": ["shell"],
+    "compile":     ["shell"],
+    "bash":        ["shell"],
+    "how to":      ["howto"],
+    "how do i":    ["howto"],
+    "look up how": ["howto"],
+    "forget how":  ["howto"],
+    "assignment":  ["assignment"],
+    "homework":    ["assignment"],
+    "quiz":        ["assignment"],
+    "solve this":  ["assignment"],
+    "this problem": ["assignment"],
+    "this question": ["assignment"],
+    "submit the":  ["assignment"],
     "open ppt":    ["file_management"],
     "open doc":    ["file_management"],
     "ppt":         ["file_management"],
@@ -227,6 +396,8 @@ INTENT_KEYWORDS = {
 
     # Screen reading
     "screen":      ["screen_reading"],
+    "display":     ["screen_reading"],
+    "looking at":  ["screen_reading"],
     "see":         ["screen_reading"],
     "read":        ["screen_reading", "web_browsing"],
     "look":        ["screen_reading"],
@@ -242,7 +413,7 @@ INTENT_KEYWORDS = {
     "shortcut":    ["keyboard"],
     "copy":        ["keyboard", "clipboard"],
     "paste":       ["keyboard", "clipboard"],
-    "undo":        ["keyboard"],
+    "undo":        ["undo", "keyboard"],
     "redo":        ["keyboard"],
     "cut":         ["keyboard", "clipboard"],
     "minimize":    ["keyboard"],
@@ -252,9 +423,114 @@ INTENT_KEYWORDS = {
 
     # Memory
     "remember":    ["memory"],
+    # What the observer recorded: "what did I do today", "how long was I on YouTube"
+    "what did i do": ["activity"],
+    "what have i been": ["activity"],
+    "what was i": ["activity"],
+    "how long was i": ["activity"],
+    "how long did i": ["activity"],
+    "how much time": ["activity"],
+    "my day":      ["activity"],
+    "yesterday":   ["activity"],
+    "this week":   ["activity"],
+    "learning":    ["activity"],
+    "watching me": ["activity"],
+    "forget":      ["activity", "memory", "routines"],
+    # Learned routines: "do my morning setup", "watch me, this is my study setup"
+    "routine":     ["routines"],
+    "pause":       ["media"],
+    "resume":      ["media"],
+    "next song":   ["media"],
+    "skip":        ["media"],
+    "song":        ["media"],
+    "music":       ["media"],
+    # System doctor: "check my system", "scan for viruses", "why is my computer slow"
+    "system check": ["system_doctor"],
+    "check my system": ["system_doctor"],
+    "check my computer": ["system_doctor"],
+    "check my laptop": ["system_doctor"],
+    "optimize":    ["system_doctor"],
+    "optimise":    ["system_doctor"],
+    "speed up":    ["system_doctor"],
+    "slow":        ["system_doctor"],
+    "virus":       ["system_doctor"],
+    "malware":     ["system_doctor"],
+    "rootkit":     ["system_doctor"],
+    "broken files": ["system_doctor"],
+    "errors":      ["system_doctor"],
+    "free up":     ["system_doctor"],
+    "clean up":    ["system_doctor"],
+    "health":      ["system_doctor"],
+    "diagnose":    ["system_doctor"],
+    "not working": ["system_doctor"],
+    "presentation": ["specialist"],
+    "slides":      ["specialist"],
+    "slide deck":  ["specialist"],
+    "poster":      ["specialist"],
+    "flyer":       ["specialist"],
+    "infographic": ["specialist"],
+    "pcb":         ["specialist"],
+    "circuit":     ["specialist"],
+    "schematic":   ["specialist"],
+    "verilog":     ["specialist"],
+    "fpga":        ["specialist"],
+    "3d model":    ["specialist"],
+    "3d print":    ["specialist"],
+    "diagram":     ["specialist"],
+    "flowchart":   ["specialist"],
+    "essay":       ["specialist"],
+    "report on":   ["specialist"],
+    "spreadsheet": ["specialist"],
+    "think hard":  ["specialist"],
+    "think carefully": ["specialist"],
+    "prove":       ["specialist"],
+    "integral":    ["specialist"],
+    "equation":    ["specialist"],
+    "probability": ["specialist"],
+    "skills":      ["specialist"],
+    "big model":   ["specialist"],
+    "revert":      ["undo"],
+    "put it back": ["undo"],
+    "roll back":   ["undo"],
+    "what did you change": ["undo"],
+    "keeps":       ["system_doctor"],
+    "crash":       ["system_doctor"],
+    "won't":       ["system_doctor"],
+    "isn't working": ["system_doctor"],
+    "stopped working": ["system_doctor"],
+    "keeps crashing": ["system_doctor"],
+    "what's wrong": ["system_doctor"],
+    "what is wrong": ["system_doctor"],
+    "troubleshoot": ["system_doctor"],
+    "connected":   ["devices"],
+    "plugged":     ["devices"],
+    "usb":         ["devices"],
+    "phone":       ["devices"],
+    "iphone":      ["devices"],
+    "android":     ["devices"],
+    "arduino":     ["devices"],
+    "photos from": ["devices"],
+    "other laptop": ["devices"],
+    "other computer": ["devices"],
+    "send this":   ["devices"],
+    "watching":    ["devices"],
+    "prepared":    ["devices"],
+    "emergenc":    ["devices"],
+    "rescue":      ["devices"],
+    "look into":   ["system_doctor"],
+    "broken":      ["system_doctor"],
+    "my usual":    ["routines"],
+    "the usual":   ["routines"],
+    "setup":       ["routines"],
+    "set up my":   ["routines"],
+    "watch me":    ["routines"],
+    "teach":       ["routines"],
+    "learned about me": ["routines"],
+    "learnt about me": ["routines"],
+    "know about me": ["routines", "memory"],
+    "save it as":  ["routines"],
     "recall":      ["memory"],
     "memory":      ["memory"],
-    "forget":      ["memory"],
     "you know":    ["memory"],
 
     # Clipboard
@@ -269,7 +545,8 @@ INTENT_KEYWORDS = {
     "humidity":    ["weather"],
     "degrees":     ["weather"],
     "climate":     ["weather"],
-    "news":        ["weather", "web_browsing"],
+    "news":        ["news"],
+    "headlines":   ["news"],
     "latest":      ["weather", "web_browsing"],
     "stock":       ["weather"],
     "score":       ["weather"],
@@ -318,11 +595,15 @@ def select_tools_for_query(query: str, all_schemas: list[dict],
     has_file_intent = any(kw in query_lower for kw in FILE_SEARCH_KEYWORDS)
     exclude_open_url = should_exclude_open_url(query)
 
-    # Find matching categories based on intent keywords
+    # Find matching categories based on intent keywords. Keywords must start
+    # at a word boundary ("displayed" must not trigger "play").
     matched_categories = set()
+    category_hits: dict[str, int] = {}
     for keyword, categories in INTENT_KEYWORDS.items():
-        if keyword in query_lower:
+        if re.search(r"(?<![a-z0-9])" + re.escape(keyword), query_lower):
             matched_categories.update(categories)
+            for cat in categories:
+                category_hits[cat] = category_hits.get(cat, 0) + 1
 
     # If file intent detected, ensure file_management is included
     if has_file_intent:
@@ -384,21 +665,98 @@ def select_tools_for_query(query: str, all_schemas: list[dict],
         if name:
             schema_map[name] = s
 
-    # Filter to only tools that exist in our schema list
-    # Prioritize gmail tools when on Gmail
-    priority_tools = []
-    regular_tools = []
-    for name in matched_tools:
-        if name in schema_map:
-            if is_gmail_url and name.startswith("gmail_"):
-                priority_tools.append(schema_map[name])
-            else:
-                regular_tools.append(schema_map[name])
+    # Order tools round-robin across matched categories, most-hit category
+    # first, so the cap below keeps the best tool of every relevant category
+    # instead of an arbitrary subset.
+    ordered: list[str] = []
+    cats = sorted(matched_categories, key=lambda c: (-category_hits.get(c, 0), c))
+    queues = [[t for t in TOOL_CATEGORIES.get(c, []) if t in matched_tools] for c in cats]
+    while any(queues):
+        for q in queues:
+            while q:
+                name = q.pop(0)
+                if name not in ordered:
+                    ordered.append(name)
+                    break
+    ordered += sorted(matched_tools - set(ordered))
+    if exclude_open_url:  # clearly about a local file
+        forced = [t for t in ("find_file", "open_file") if t in matched_tools]
+        ordered = forced + [t for t in ordered if t not in forced]
+    if is_gmail_url:
+        gmail = [t for t in ordered if t.startswith("gmail_")]
+        ordered = gmail + [t for t in ordered if t not in gmail]
+    # Questions about recorded activity ("forget everything about YouTube") get those tools
+    # first — the site name would otherwise pull in browser tools and crowd them out
+    if "activity" in matched_categories or "routines" in matched_categories:
+        about_routines = re.search(r"routine|setup|set up|usual|watch me|teach|learn[et]", query_lower)
+        order = ("routines", "activity") if about_routines else ("activity", "routines")
+        act = [t for c in order if c in matched_categories
+               for t in TOOL_CATEGORIES[c] if t in matched_tools]
+        ordered = act + [t for t in ordered if t not in act]
+    # Tab questions get the tab tools first — otherwise the cap left only
+    # keyboard shortcuts, and the model "counted" tabs by pressing Ctrl+W
+    # "has YouTube opened in Brave?" is a question about tabs, not the screen
+    if re.search(r"(?<![a-z])tabs?\b", query_lower) or (
+            re.search(r"\b(open|opened|running)\b", query_lower)
+            and re.search(r"\b(youtube|brave|browser|gmail|website|site)\b", query_lower)
+            and not re.search(r"^\s*(please\s+|can you\s+)?open\b", query_lower)):
+        tab_tools = list(TOOL_CATEGORIES["tabs"])  # added even if no keyword matched the category
+        ordered = tab_tools + [t for t in ordered if t not in tab_tools]
 
-    result = priority_tools + regular_tools
+    # "X isn't working / keeps crashing / what's wrong with X": the troubleshooter investigates
+    # (logs, tests, a targeted web search) — not a generic web search for the words
+    if _COMPLAINT.search(query_lower) and not re.search(r"\b(code|script|function|essay)\b", query_lower):
+        first = ["troubleshoot", "troubleshoot_status"]
+        ordered = first + [t for t in ordered if t not in first and t not in ("search_web", "smart_search")]
 
-    # Cap at max_tools — prioritize by keeping the order from matched_tools
+    # One exact tool fits these phrasings — put it first so the 8-tool cap can't cut it
+    for rx, first in _PINS:
+        if rx.search(query_lower):
+            ordered = first + [t for t in ordered if t not in first]
+            break
+
+    # "send/share this to my other laptop / my phone": the one-file share comes first
+    if re.search(r"\b(send|share|transfer)\b", query_lower) and \
+            re.search(r"\b(laptop|computer|pc|phone|iphone|android|tablet|device)\b", query_lower):
+        first = ["send_to_device", "nearby_computers"]
+        ordered = first + [t for t in ordered if t not in first]
+
+    # Design work and hard thinking go to a specialist (a bigger model + real checks), not a web search
+    if _SPECIALIST.search(query_lower) and not _COMPLAINT.search(query_lower):
+        first = ["ask_specialist", "specialist_status"]
+        ordered = first + [t for t in ordered if t not in first and t not in ("search_web", "smart_search")]
+
+    result = [schema_map[name] for name in ordered if name in schema_map]
+
+    # Cap at max_tools — least relevant tools are at the end
     if len(result) > max_tools:
         result = result[:max_tools]
 
+    # The general hands are always there, whatever the keywords matched: the terminal (anything on this computer —
+    # devices, networks, settings; the model reads the manual when a command fails), exact maths and dates, and
+    # learn_how_to (look it up online) whenever it doesn't know how. They come on top of the matched tools.
+    # A skill that fits the request brings the tools it works with (core/skills.py, `allowed-tools`): the snapshot
+    # tools for "open problem 3", ask_specialist for "make slides" — whatever the keywords matched
+    result = result[:max_tools]
+    try:
+        from core import skills
+        have = {r["function"]["name"] for r in result}
+        extra = [schema_map[n] for n in skills.tools_for(skills.relevant(query), set(schema_map)) if n not in have]
+        result = extra[:4] + result if extra else result
+    except Exception as e:
+        print(f"[ROUTER] skills unavailable: {e}")
+    # …and the tools closest in meaning (or used for similar requests before) that the keywords missed:
+    # "what windows are open right now" matched "open" → apps and websites, never list_open_windows (core/tool_index.py)
+    try:
+        from core import tool_index
+        have = {r["function"]["name"] for r in result}
+        close = [schema_map[n] for _, n in tool_index.top(query, list(schema_map.values()), k=2) if n not in have]
+        result = close + result
+    except Exception as e:
+        print(f"[ROUTER] tool index unavailable: {e}")
+    always = [schema_map[n] for n in ALWAYS if n in schema_map and all(r["function"]["name"] != n for r in result)]
+    result = result + always
     return result
+
+
+ALWAYS = ("run_command", "calculate", "learn_how_to")

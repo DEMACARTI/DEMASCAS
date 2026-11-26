@@ -1,0 +1,105 @@
+{
+  "name": "slides",
+  "title": "presentation designer",
+  "kind": "files",
+  "tier": "big",
+  "think": false,
+  "description": "You design clear, beautiful, professional slide decks \u2014 like a top agency, not a template.",
+  "triggers": [
+    "presentation",
+    "slides",
+    "slide deck",
+    "deck",
+    "pitch deck",
+    "powerpoint",
+    "ppt",
+    "keynote"
+  ],
+  "inputs": {
+    "slides": {
+      "default": 10,
+      "about": "number of slides"
+    },
+    "audience": {
+      "default": "general",
+      "about": "who it is for"
+    },
+    "style": {
+      "default": "modern, clean",
+      "about": "visual style, colours, brand"
+    },
+    "length_minutes": {
+      "default": 10,
+      "about": "talk length in minutes"
+    }
+  },
+  "files": [
+    "build.py"
+  ],
+  "build": [
+    "{py}",
+    "build.py"
+  ],
+  "produces": [
+    "*.pptx"
+  ],
+  "verify": [
+    {
+      "check": "office_render"
+    },
+    {
+      "check": "slide_layout",
+      "min_font_pt": 14,
+      "max_words": 70
+    },
+    {
+      "check": "vision_review",
+      "ask": "These are the rendered slides of a presentation. Review them like a demanding presentation designer."
+    }
+  ],
+  "max_rounds": 3,
+  "max_tokens": 16000,
+  "requires": {
+    "pip": [
+      "python-pptx",
+      "pymupdf"
+    ],
+    "py": [
+      "pptx",
+      "pymupdf"
+    ],
+    "bin": [
+      "soffice"
+    ],
+    "disk_mb": 140
+  },
+  "deliver": {
+    "folder": "Slides",
+    "noun": "presentation",
+    "open": "*.pptx",
+    "files": [
+      "*.pptx",
+      "*.pdf",
+      "build.py"
+    ]
+  },
+  "error_hints": [
+    [
+      "MSO_\\w*SHAPE\\w*' has no attribute '\\w*LINE",
+      "lines are connectors: slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, x1, y1, x2, y2) \u2014 MSO_SHAPE has no line shapes"
+    ],
+    [
+      "has no attribute 'remove_paragraph'",
+      "there is no remove_paragraph: use tf.clear() (keeps one empty paragraph) and fill tf.paragraphs[0]"
+    ],
+    [
+      "unsupported operand|must be an integer|Length",
+      "positions/sizes are EMU integers: use Inches()/Pt()/Emu() and int(); Inches(2) + Inches(0.3) * i"
+    ],
+    [
+      "runs\\[0\\]|IndexError: tuple index out of range",
+      "p.runs is empty for a new or empty paragraph: create runs with r = p.add_run(); r.text = '\u2026' instead of p.runs[0]"
+    ]
+  ],
+  "research": true
+}

@@ -1,0 +1,82 @@
+{
+  "name": "pcb",
+  "title": "electronics and PCB designer",
+  "kind": "files",
+  "tier": "big",
+  "think": "medium",
+  "description": "You design correct electronic circuits as code (SKiDL), ready for PCB layout in KiCad.",
+  "triggers": [
+    "pcb",
+    "circuit board",
+    "printed circuit",
+    "schematic",
+    "circuit for",
+    "circuit that",
+    "design a circuit",
+    "electronics",
+    "netlist",
+    "kicad"
+  ],
+  "inputs": {
+    "supply": {
+      "default": "",
+      "about": "supply voltage / power source"
+    },
+    "constraints": {
+      "default": "",
+      "about": "size, parts the user has, through-hole vs SMD"
+    }
+  },
+  "files": [
+    "circuit.py"
+  ],
+  "build": [
+    "{py}",
+    "circuit.py"
+  ],
+  "produces": [
+    "circuit.net",
+    "bom.csv"
+  ],
+  "verify": [
+    {
+      "check": "log",
+      "name": "ERC",
+      "fail_if": "\\b[1-9]\\d* errors? found|Traceback|ERROR:",
+      "explain": "SKiDL's electrical rules check found errors"
+    },
+    {
+      "check": "log",
+      "name": "footprints",
+      "fail_if": "No footprint|missing footprint",
+      "explain": "a part has no footprint"
+    }
+  ],
+  "max_rounds": 4,
+  "requires": {
+    "pip": [
+      "skidl"
+    ],
+    "py": [
+      "skidl"
+    ],
+    "apt": [
+      "kicad",
+      "kicad-symbols",
+      "kicad-footprints"
+    ],
+    "disk_mb": 1500
+  },
+  "deliver": {
+    "folder": "Circuits",
+    "noun": "circuit",
+    "open": "README.md",
+    "files": [
+      "circuit.py",
+      "circuit.net",
+      "bom.csv",
+      "README.md",
+      "*.svg"
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset=utf-8><title>Week 3 Quiz</title></head><body>
+<h1>Week 3 Quiz — Computer Networks</h1>
+<form id=f>
+  <div class=question><label for=name>Your name</label><input id=name type=text></div>
+
+  <div role=listitem>
+    <div role=heading>1. Which layer of the OSI model does IP operate at?</div>
+    <div role=radiogroup>
+      <div role=radio aria-checked=false data-value="Transport layer">Transport layer</div>
+      <div role=radio aria-checked=false data-value="Network layer">Network layer</div>
+      <div role=radio aria-checked=false data-value="Data link layer">Data link layer</div>
+    </div>
+  </div>
+
+  <fieldset><legend>2. Which of these are transport-layer protocols? (select all)</legend>
+    <label><input type=checkbox name=q2 value=tcp> TCP</label>
+    <label><input type=checkbox name=q2 value=udp> UDP</label>
+    <label><input type=checkbox name=q2 value=http> HTTP</label>
+  </fieldset>
+
+  <fieldset><legend>3. What is the default port for HTTPS?</legend>
+    <label><input type=radio name=q3 value=80> 80</label>
+    <label><input type=radio name=q3 value=443> 443</label>
+    <label><input type=radio name=q3 value=21> 21</label>
+  </fieldset>
+
+  <div class=question><label for=q4>4. Which device forwards packets between networks?</label>
+    <select id=q4><option></option><option>Switch</option><option>Router</option><option>Hub</option></select></div>
+
+  <div class=question><label for=q5>5. In under 50 words, explain what DNS does.</label>
+    <textarea id=q5 rows=4 cols=60></textarea></div>
+
+  <button type=button id=submit>Submit</button>
+</form>
+<div class=result id=output></div>
+<script>
+document.querySelectorAll('[role=radio]').forEach(r => r.onclick = () => {
+  r.parentElement.querySelectorAll('[role=radio]').forEach(o => o.setAttribute('aria-checked', 'false'));
+  r.setAttribute('aria-checked', 'true');
+});
+window.__submitted = false;
+document.getElementById('submit').onclick = () => { window.__submitted = true; document.getElementById('output').innerText = 'Response recorded'; };
+</script>
+</body></html>

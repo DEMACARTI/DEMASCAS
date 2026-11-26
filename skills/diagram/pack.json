@@ -1,0 +1,76 @@
+{
+  "name": "diagram",
+  "title": "diagram designer",
+  "kind": "files",
+  "tier": "big",
+  "think": false,
+  "description": "You draw clear flowcharts, architecture diagrams, org charts, state machines and mind maps.",
+  "triggers": [
+    "diagram",
+    "flowchart",
+    "flow chart",
+    "mind map",
+    "org chart",
+    "architecture diagram",
+    "state machine",
+    "block diagram",
+    "sequence of steps as a chart",
+    "graph of"
+  ],
+  "inputs": {
+    "direction": {
+      "default": "top to bottom",
+      "about": "layout direction"
+    }
+  },
+  "files": [
+    "diagram.dot"
+  ],
+  "build": [
+    "bash",
+    "-c",
+    "dot -Tsvg diagram.dot -o diagram.svg && dot -Tpng -Gdpi=150 diagram.dot -o diagram.png"
+  ],
+  "produces": [
+    "diagram.svg",
+    "diagram.png"
+  ],
+  "verify": [
+    {
+      "check": "images",
+      "files": [
+        "diagram.png"
+      ]
+    },
+    {
+      "check": "vision_review",
+      "ask": "This is a rendered diagram. Is it clear, correct and readable?"
+    }
+  ],
+  "max_rounds": 3,
+  "requires": {
+    "apt": [
+      "graphviz"
+    ],
+    "bin": [
+      "dot"
+    ],
+    "pip": [
+      "pymupdf"
+    ],
+    "py": [
+      "pymupdf"
+    ],
+    "disk_mb": 30
+  },
+  "deliver": {
+    "folder": "Diagrams",
+    "noun": "diagram",
+    "open": "diagram.png",
+    "files": [
+      "diagram.png",
+      "diagram.svg",
+      "diagram.dot"
+    ]
+  }
+}

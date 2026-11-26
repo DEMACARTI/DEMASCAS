@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset=utf-8><title>Iframe Problem</title></head><body>
+<iframe id=stmt style="width:45%;height:600px" srcdoc="<h1>Add Two Numbers</h1>
+<p>You are given <span class=&quot;katex&quot;><span class=&quot;katex-mathml&quot;><math><semantics><mrow></mrow><annotation encoding=&quot;application/x-tex&quot;>T</annotation></semantics></math></span></span> test cases. For each, print the sum of the two integers A and B.</p>
+<h3>Input Format</h3>
+<p>The first line contains T. Each of the next T lines contains A and B.</p>
+<h3>Output Format</h3>
+<p>For each test case, print A + B on its own line.</p>
+<h3>Constraints</h3>
+<p><span class=&quot;katex&quot;><span class=&quot;katex-mathml&quot;><math><semantics><mrow></mrow><annotation encoding=&quot;application/x-tex&quot;>1 \le T \le 1000,\ 0 \le A, B \le 10^9</annotation></semantics></math></span></span></p>
+<h3>Sample Input 1</h3>
+<pre>2
+1 2
+30 40</pre>
+<h3>Sample Output 1</h3>
+<pre>3
+70</pre>"></iframe>
+<div><select id=lang><option>Python 3</option><option>C++ 17</option></select>
+<textarea id=code class=code-editor style="font-family:monospace;width:500px;height:300px"></textarea>
+<div class="toolbar"><button id="run">Run</button> <button id="submit">Submit</button></div>
+<div class="output-panel" id="output"></div>
+<script>
+window.__submitted = false;
+document.getElementById('run').onclick = () => {
+  const out = document.getElementById('output');
+  out.innerText = 'Running...';
+  setTimeout(() => { out.innerText = 'Your Output:\n3\n70\nStatus: Passed'; }, 800);
+};
+document.getElementById('submit').onclick = () => {
+  window.__submitted = true;
+  document.getElementById('output').innerText = 'Verdict: Accepted';
+};
+</script>
+</div></body></html>

@@ -1,0 +1,601 @@
+[
+ {
+  "text": "what are you doing right now?",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "so, can you tell me what is currently running on my screen right now?",
+  "route": [
+   "screen_task",
+   "tool"
+  ]
+ },
+ {
+  "text": "all right, see, you can see that on my screen currently there is a coding assessment written, I wanted to write the logic for it,",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "I want you to write the code where my cursor is blinking right now",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "go on with the solution",
+  "context": [
+   [
+    "I want you to write the code where my cursor is blinking right now",
+    "Got it: Gas Station. Writing a C++ solution."
+   ]
+  ],
+  "route": [
+   "assignment",
+   "screen_task",
+   "chat"
+  ]
+ },
+ {
+  "text": "why are you not able to write in the editor itself?",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "go ahead and write solution into the editor",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "ok, so once the code is written, I want you to paste it into the editor where my curse is blinking right now and then click the run button so we can check if it's actually working in the editor of interview bit or not",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "check the logs and see where you wrote the first plan as check for code in clipboard",
+  "route": [
+   "tool",
+   "plan"
+  ]
+ },
+ {
+  "text": "I want you to tell me what is currently open on my screen right now",
+  "route": [
+   "screen_task",
+   "tool"
+  ]
+ },
+ {
+  "text": "ok so in the Brave browser where there's a coding assessment related to gas station, I want you to solve that question and write the code where the cursor is blinking right now",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "give me a text box in which I can paste my problem",
+  "route": [
+   "tool",
+   "open"
+  ]
+ },
+ {
+  "text": "I have pasted the problem into the textbox, now I want you to write the code for it",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "I have currently opened a coding problem on my browser and I want to look at it and generate a solution for it in the code editor which is opened in Brave",
+  "route": [
+   "assignment",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "check my system",
+  "route": [
+   "doctor_check"
+  ]
+ },
+ {
+  "text": "no, I don't want you to do any of that, I just want you to be on standby for now",
+  "pending": "I found 8 problems. Want me to fix these?",
+  "route": [
+   "answer_pending",
+   "standby"
+  ],
+  "answer": "no"
+ },
+ {
+  "text": "I don't need you right now so you can be on standby now",
+  "route": [
+   "standby"
+  ]
+ },
+ {
+  "text": "ok, so what I want you to do is, can you see that, if I have received any messages on WhatsApp through my Brave browser?",
+  "route": [
+   "screen_task"
+  ]
+ },
+ {
+  "text": "no, you should go ahead, go ahead with that plan",
+  "pending": "I'll do this in three steps: one, open WhatsApp; two, read the unread chats; three, tell you. Shall I go ahead?",
+  "route": [
+   "answer_pending"
+  ],
+  "answer": "yes"
+ },
+ {
+  "text": "check for unread messages on my whatsapp which is open in Brave browser",
+  "route": [
+   "screen_task"
+  ]
+ },
+ {
+  "text": "I have a friend of mine whose name is Kabir Malhotra, I wanted to say him hi",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "Kabir needs a little bit of guidance in the field of data science and he needs your help, can you guide him in what he must start with by learning in data science?",
+  "route": [
+   "advise"
+  ]
+ },
+ {
+  "text": "these are really vague terms, I wanted to explain more explicitly about what you should plan next",
+  "context": [
+   [
+    "can you guide Kabir in what he must start with in data science?",
+    "Focus on Python fundamentals and libraries like pandas."
+   ]
+  ],
+  "route": [
+   "advise"
+  ]
+ },
+ {
+  "text": "what I wanted to do is go a little bit more deeper into the time series domain in data science and tell my friend, give my friend a little guidance",
+  "route": [
+   "advise"
+  ]
+ },
+ {
+  "text": "what is the thinking model busy in?",
+  "route": [
+   "tool",
+   "chat"
+  ]
+ },
+ {
+  "text": "check for my WhatsApp messages if there are any unread messages left",
+  "route": [
+   "screen_task"
+  ]
+ },
+ {
+  "text": "I want you to open the chat with the name Rohan Mehta",
+  "route": [
+   "open_chat"
+  ],
+  "arg": [
+   "name",
+   "rohan"
+  ]
+ },
+ {
+  "text": "check for the chat named Rohan Mehta",
+  "route": [
+   "open_chat",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "search for the chat with the keyword Rohan",
+  "route": [
+   "open_chat",
+   "screen_task"
+  ]
+ },
+ {
+  "text": "ok, open that chat",
+  "context": [
+   [
+    "search for the chat with the keyword Rohan",
+    "I found a chat with 'Rohan Mehra' containing a missed voice call."
+   ]
+  ],
+  "route": [
+   "open_chat"
+  ]
+ },
+ {
+  "text": "I meant that you open Rohan's chat in WhatsApp",
+  "route": [
+   "open_chat"
+  ],
+  "arg": [
+   "name",
+   "rohan"
+  ]
+ },
+ {
+  "text": "I wanted to check my system and look through any problems",
+  "route": [
+   "doctor_check"
+  ]
+ },
+ {
+  "text": "I really wanna fuck you",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "I just need some help regarding an update, can you check for updates for my system?",
+  "route": [
+   "updates_check"
+  ]
+ },
+ {
+  "text": "Damascus",
+  "pending": "I found 7 problems. I can free about 29.7 GB. Want me to fix these?",
+  "route": [
+   "ignore"
+  ]
+ },
+ {
+  "text": "I want you to fix the above problems, but leave the freeing of space and fix the other bugs, do not free out space, I don't want it",
+  "context": [
+   [
+    "check my system",
+    "I found 7 problems. I can free about 29.7 GB. Want me to fix these?"
+   ]
+  ],
+  "route": [
+   "doctor_fix"
+  ],
+  "exclude": "storage"
+ },
+ {
+  "text": "I want you to check for updates for my Ubuntu system",
+  "route": [
+   "updates_check"
+  ]
+ },
+ {
+  "text": "open spotify and tell me which song I searched for",
+  "route": [
+   "screen_task",
+   "plan"
+  ]
+ },
+ {
+  "text": "what's the weather like in Delhi today",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "what kernel version am I running",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "tell me a short joke",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "make a presentation about solar energy",
+  "route": [
+   "specialist"
+  ]
+ },
+ {
+  "text": "my wifi keeps dropping",
+  "route": [
+   "troubleshoot"
+  ]
+ },
+ {
+  "text": "look up how to set up a VPN and do it",
+  "route": [
+   "howto"
+  ]
+ },
+ {
+  "text": "yes but don't free any space",
+  "pending": "I found 7 problems. I can free about 29.7 GB. Want me to fix these?",
+  "route": [
+   "answer_pending"
+  ],
+  "answer": "yes",
+  "exclude": "storage"
+ },
+ {
+  "text": "check if PowerPoint is installed on my system or not",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "is my wifi connected right now",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "send an email to Rahul saying I'll be late",
+  "route": [
+   "tool",
+   "plan"
+  ]
+ },
+ {
+  "text": "remember that my favourite editor is VS Code",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "what is 17 times 23",
+  "route": [
+   "tool",
+   "chat"
+  ]
+ },
+ {
+  "text": "think hard about whether there are infinitely many twin primes",
+  "route": [
+   "specialist"
+  ]
+ },
+ {
+  "text": "hmm",
+  "route": [
+   "ignore",
+   "chat"
+  ]
+ },
+ {
+  "text": "open youtube",
+  "route": [
+   "open"
+  ]
+ },
+ {
+  "text": "can you see what is on my screen right now",
+  "route": [
+   "screen_task",
+   "tool"
+  ]
+ },
+ {
+  "text": "install the updates",
+  "route": [
+   "updates_install"
+  ]
+ },
+ {
+  "text": "fix everything you found",
+  "context": [
+   [
+    "check my system",
+    "I found 7 problems. Want me to fix these?"
+   ]
+  ],
+  "route": [
+   "doctor_fix"
+  ]
+ },
+ {
+  "text": "scan my laptop for viruses",
+  "route": [
+   "doctor_check"
+  ],
+  "deep": true
+ },
+ {
+  "text": "Brave keeps crashing when I open YouTube",
+  "route": [
+   "troubleshoot"
+  ]
+ },
+ {
+  "text": "how much free disk space do I have",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "explain in one sentence the difference between RAM and storage",
+  "route": [
+   "chat"
+  ]
+ },
+ {
+  "text": "find my resume pdf in downloads",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "you stopped talking, what happened?",
+  "route": [
+   "troubleshoot"
+  ]
+ },
+ {
+  "text": "is my ubuntu up to date",
+  "route": [
+   "updates_check"
+  ]
+ },
+ {
+  "text": "the sound isn't working on my laptop",
+  "route": [
+   "troubleshoot"
+  ]
+ },
+ {
+  "text": "show me the report of the system check",
+  "route": [
+   "doctor_report"
+  ]
+ },
+ {
+  "text": "how long is it left for 2027 to come?",
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "isn't that one and a half month?",
+  "context": [
+   [
+    "how long is it left for 2027 to come?",
+    "It's currently November 25th, so there are about two and a half months left until the start of 2027."
+   ]
+  ],
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "yes",
+  "context": [
+   [
+    "isn't that one and a half month?",
+    "Actually, from November 25th to January 1st is about two months, not one and a half. Would you like me to calculate the exact number of days?"
+   ]
+  ],
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "I wanted to connect to Daksh's iPhone through Bluetooth",
+  "route": [
+   "tool",
+   "plan"
+  ]
+ },
+ {
+  "text": "how many of devices are showing in that scan",
+  "context": [
+   [
+    "search for the nearby devices",
+    "I searched for nearby Bluetooth devices by running a scan command and successfully set the discovery filter."
+   ]
+  ],
+  "route": [
+   "tool"
+  ]
+ },
+ {
+  "text": "my phone is using admission and the laptop is using stud so I want you to connect the system to",
+  "route": [
+   "tool",
+   "chat",
+   "plan"
+  ]
+ },
+ {
+  "text": "look for any unread messages there",
+  "context": [
+   [
+    "I wanted to open the WhatsApp tab",
+    "Switched to WhatsApp."
+   ]
+  ],
+  "route": [
+   "screen_task"
+  ]
+ },
+ {
+  "text": "Alright",
+  "context": [
+   [
+    "I want you to connect my system to admission wifi",
+    "Okay, I won't do it."
+   ]
+  ],
+  "route": [
+   "chat",
+   "ignore"
+  ]
+ },
+ {
+  "text": "I wanted to look for what message has Ishaan sent me",
+  "route": [
+   "screen_task"
+  ]
+ },
+ {
+  "text": "I just wanted to simply click on the run button and check if the code compiles inside Brave or not",
+  "route": [
+   "screen_task",
+   "tool"
+  ]
+ },
+ {
+  "text": "I am Damascus, I am Damascus, I am Damascus, I am Damascus, I am Damascus,",
+  "route": [
+   "ignore"
+  ]
+ },
+ {
+  "text": "open the lead code tab",
+  "route": [
+   "open"
+  ]
+ },
+ {
+  "text": "so currently I'm on the YouTube tab, I want to switch it to lead code tab",
+  "route": [
+   "open"
+  ]
+ },
+ {
+  "text": "the website is already opened in my Brave browser, so remember that",
+  "route": [
+   "tool"
+  ],
+  "context": [
+   [
+    "by lead code I mean LETCODE dot com",
+    "I couldn't find https://leetcode.com open, installed, or as a website."
+   ]
+  ]
+ },
+ {
+  "text": "yep, on that tab there is a list of problems and I want you to open the problem number two",
+  "route": [
+   "screen_task",
+   "plan"
+  ]
+ },
+ {
+  "text": "now I wanted to solve this problem and write the code in the solution part",
+  "route": [
+   "screen_task",
+   "assignment"
+  ]
+ }
+]

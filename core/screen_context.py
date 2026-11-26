@@ -18,32 +18,13 @@ from __future__ import annotations
 
 import json
 import time
-import sys
-from typing import Optional
 
-# Platform-specific vision/screen imports
-if sys.platform.startswith('linux'):
-    # Linux uses AT-SPI2 for accessibility tree
-    from actuators.system_control_linux import (
-        get_active_window_tree,
-        list_open_windows,
-    )
-    # Linux stubs for VLM functions (not yet implemented on Linux)
-    def compress_tree(tree: str) -> str:
-        return tree  # No compression on Linux yet
-
-    def take_screenshot_base64() -> str:
-        return ""  # Not implemented on Linux yet
-
-    def vision_query(image_base64: str, prompt: str) -> str:
-        return "Error: VLM not available on Linux"
-else:
-    from sensors.vision import (
-        get_active_window_tree,
-        compress_tree,
-        take_screenshot_base64,
-        vision_query,
-    )
+from sensors.vision import (
+    get_active_window_tree,
+    compress_tree,
+    take_screenshot_base64,
+    vision_query,
+)
 
 
 # ── Caching — avoid re-scanning if screen hasn't changed ─────────
@@ -186,86 +167,6 @@ def get_screen_context_block(force: bool = False) -> str:
 
 # ── Fast-path: tree-only digest (no VLM, ~200ms) ────────────────
 
-def get_tree_only_context() -> str:
-    """
-    Lightweight screen context using ONLY the accessibility tree.
-    No VLM call — much faster (~200ms vs ~2s).
-
-    Use this for PATH 3 (ReAct tool loop) where speed matters.
-    The VLM-enriched version is for PATH 4 (deep intent) where
-    quality matters more.
-    """
-    try:
-        raw_tree = get_active_window_tree()
-        compact = compress_tree(raw_tree)
-
-        # Extract app name
-        app = "Unknown"
-        for line in raw_tree.split("\n"):
-            if line.startswith("ACTIVE APP:"):
-                app = line.replace("ACTIVE APP:", "").strip()
-                break
-
-        # Extract key elements
-        elements = []
-        for line in compact.split("\n"):
-            if line.startswith("- ["):
-                bracket_end = line.find("]")
-                colon_pos = line.find(":", bracket_end)
-                if bracket_end > 0 and colon_pos > 0:
-                    label = line[colon_pos + 1:].strip().strip("'\"")
-                    if label and len(label) < 60:
-                        elements.append(label)
-
-        if not elements:
-            return f"[SCREEN] Active app: {app}"
-
-        elems = ", ".join(elements[:10])
-        return f"[SCREEN] Active app: {app} | Elements: {elems}"
-
-    except Exception:
-        return ""
-
 
 # ── Intent-aware digest (for PATH 4 deep intent) ────────────────
 
-def get_intent_aware_digest(user_command: str) -> dict:
-    """
-    Screen digest enriched with intent awareness.
-    The VLM is asked to identify elements relevant to the user's command.
-
-    Args:
-        user_command: The user's spoken command (e.g. "reply to that email")
-
-    Returns:
-        Extended digest with 'relevant_elements' and 'suggested_action' fields.
-    """
-    digest = get_screen_digest(force=True)
-
-    try:
-        screenshot = take_screenshot_base64()
-        if screenshot.startswith("[-]"):
-            return digest
-
-        vlm_prompt = (
-            f'The user said: "{user_command}"\n'
-            "Look at the screen and respond with ONLY a JSON object:\n"
-            '{"relevant_elements":["<element 1>","<element 2>"],'
-            '"suggested_action":"<what to click/type/do first>",'
-            '"needs_navigation":false}\n'
-            "Output ONLY the JSON."
-        )
-        vlm_resp = vision_query(vlm_prompt, screenshot)
-
-        first_brace = vlm_resp.find("{")
-        last_brace = vlm_resp.rfind("}")
-        if first_brace >= 0 and last_brace > first_brace:
-            parsed = json.loads(vlm_resp[first_brace:last_brace + 1])
-            digest["relevant_elements"] = parsed.get("relevant_elements", [])
-            digest["suggested_action"] = parsed.get("suggested_action", "")
-            digest["needs_navigation"] = parsed.get("needs_navigation", False)
-
-    except Exception as e:
-        print(f"[SCREEN] Intent-aware digest failed (non-fatal): {e}")
-
-    return digest
